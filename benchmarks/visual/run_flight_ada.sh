@@ -13,4 +13,10 @@ cd "$SLURM_SUBMIT_DIR"
 if [[ -n "${SLURM_ARRAY_TASK_ID:-}" ]]; then
     set -- "$@" --shard "$SLURM_ARRAY_TASK_ID"
 fi
-exec "$BVLM_PYTHON" -u benchmarks/visual/run_flight_ada.py "$@"
+
+# vLLM creates model lock files in the Python temporary directory.
+job_tmp=$(mktemp -d /tmp/bvlm-flight.XXXXXX)
+trap 'rm -rf -- "$job_tmp"' EXIT
+export TMPDIR="$job_tmp"
+
+"$BVLM_PYTHON" -u "${BVLM_ADA_RUNNER:-benchmarks/visual/run_flight_ada.py}" "$@"
