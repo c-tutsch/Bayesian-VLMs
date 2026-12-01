@@ -17,6 +17,7 @@ from bvlm.flight_data import PaperDataset
 
 FORMATS = ("text", "ocr", "diagrams", "diagrams-noise")
 MODEL = "Qwen/Qwen3.5-9B"
+LARGE_MODELS = ("Qwen/Qwen3.5-27B", "Qwen/Qwen3-VL-32B-Instruct")
 REFERENCE_COMMIT = "9128b3fc4ab31ac16972010eed8eff654d3c2fb7"
 # Dialogue wording and decoding follow the text benchmark at REFERENCE_COMMIT.
 INTRO = (
@@ -27,6 +28,7 @@ INTRO = (
 QUESTION = "Which flight is the best option?"
 PREFILL = "The best option is Flight"
 SAMPLING = dict(temperature=0, max_tokens=4, stop=["."], include_stop_str_in_output=True)
+QWEN_THINKING_SAMPLING = dict(temperature=1.0, top_p=0.95, top_k=20, min_p=0.0, presence_penalty=1.5)
 END_OF_THOUGHT = re.compile(r"</think>|<channel\|>")
 DATA = ROOT / "benchmarks/text/data"
 
@@ -65,6 +67,37 @@ def user_message(prefix, options, image=None):
 def read_rows(path):
     with path.open(encoding="utf-8") as rows:
         yield from map(json.loads, rows)
+
+
+def validate_indices(values, count, label):
+    if not isinstance(values, list) or not values or any(
+        type(value) is not int or not 0 <= value < count for value in values
+    ):
+        raise ValueError(f"Expected a non-empty list of valid indices for {label}.")
+    if len(set(values)) != len(values):
+        raise ValueError(f"Repeated indices in {label}.")
+    return sorted(values)
+
+
+def read_users(path, count):
+    return validate_indices(json.loads(path.read_text(encoding="utf-8")), count, path)
+
+
+def read_case_file(path, dataset):
+    selection = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(selection, dict) or set(selection) != {"users", "sets", "n_obs", "formats"}:
+        raise ValueError(f"Expected users, sets, n_obs and formats in {path}.")
+    formats = selection["formats"]
+    if not isinstance(formats, list) or not formats or any(mode not in FORMATS for mode in formats):
+        raise ValueError(f"Expected a non-empty list of flight formats in {path}.")
+    if len(formats) != len(set(formats)):
+        raise ValueError(f"Repeated formats in {path}.")
+    return (
+        validate_indices(selection["users"], len(dataset.users), f"{path}: users"),
+        validate_indices(selection["sets"], len(dataset.heldout["all_options"]), f"{path}: sets"),
+        validate_indices(selection["n_obs"], 6, f"{path}: n_obs"),
+        formats,
+    )
 
 
 def write_rows(path, rows):
@@ -120,7 +153,8 @@ def read_or_write_history(path, users, conversations, generate, batch_size):
     return answers
 
 
-def benchmark_format(dataset, users, offers, observations, directory, cards, generate, batch_size):
+def benchmark_format(dataset, users, offers, observations, directory, cards, generate, batch_size,
+                     *, repeat_shared_prediction=True):
     histories = {user: [] for user in users}
     pending = dict.fromkeys(users, INTRO)
     for n_obs in range(max(observations) + 1):
@@ -128,8 +162,9 @@ def benchmark_format(dataset, users, offers, observations, directory, cards, gen
             path = directory / f"eval-{n_obs}.jsonl"
             if not path.exists():
                 started = monotonic()
-                # With no observations the prompt depends only on the shared offer.
-                eval_users = users[:1] if n_obs == 0 else users
+                # A shared prompt can reuse one deterministic prediction. Sampling needs one draw per case.
+                reuse = n_obs == 0 and repeat_shared_prediction
+                eval_users = users[:1] if reuse else users
                 cases = (
                     (user, offer, histories[user] + [user_message(
                         pending[user], dataset.heldout["all_options"][offer],
@@ -145,7 +180,7 @@ def benchmark_format(dataset, users, offers, observations, directory, cards, gen
                             yield dict(user=user, n_obs=n_obs, set=offer, rec=recommendation(text))
 
                 rows = replies()
-                if n_obs == 0:
+                if reuse:
                     first_user_rows = list(rows)
                     rows = ({**row, "user": user} for user in users for row in first_user_rows)
                 write_rows(path, rows)
@@ -178,20 +213,29 @@ def load_generator(args):
 
     from vllm import LLM, SamplingParams, __version__
 
+    cache_options = {"mamba_cache_mode": "align"} if args.model.startswith("Qwen/Qwen3.5-") else {}
     llm = LLM(
-        model=MODEL,
+        model=args.model,
         revision=args.revision,
         tokenizer_revision=args.revision,
         dtype="bfloat16",
+        tensor_parallel_size=args.tensor_parallel_size,
         max_model_len=args.context,
         max_num_seqs=args.batch_size,
         enable_prefix_caching=True,
-        mamba_cache_mode="align",
         seed=0,
         allowed_local_media_path=str(args.cards),
         limit_mm_per_prompt={"image": 6, "video": 0},
+        **cache_options,
     )
     sampling = SamplingParams(**SAMPLING)
+    if args.think_budget is not None:
+        from flight_thinking import ThinkingGenerator
+
+        thinking_sampling = QWEN_THINKING_SAMPLING if args.sample_thinking else {"temperature": 0}
+        return ThinkingGenerator(
+            llm, SamplingParams, sampling, PREFILL, args.think_budget, thinking_sampling,
+        ), __version__
 
     def generate(conversations):
         outputs = llm.chat(
@@ -204,12 +248,20 @@ def load_generator(args):
     return generate, __version__
 
 
-def main():
+def main(*, default_model=MODEL, default_tensor_parallel_size=1, default_think_budget=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--cards", type=Path, default=ROOT / "data/generated")
     parser.add_argument("--revision", help="Pinned Hugging Face checkpoint revision")
-    parser.add_argument("--full", action="store_true", help="Use all users, sets and observation counts")
+    users_group = parser.add_mutually_exclusive_group()
+    users_group.add_argument("--full", action="store_true", help="Use all users, sets and observation counts")
+    users_group.add_argument("--users-file", type=Path, help="JSON list of users, with all sets and observations")
+    users_group.add_argument("--case-file", type=Path, help="JSON selection of users, sets, n_obs and formats")
+    parser.add_argument("--model", choices=(MODEL, *LARGE_MODELS), default=default_model)
+    parser.add_argument("--tensor-parallel-size", type=int, default=default_tensor_parallel_size)
+    parser.add_argument("--think-budget", type=int, default=default_think_budget,
+                        help="Generate up to this many thinking tokens before the short answer")
+    parser.add_argument("--sample-thinking", action="store_true", help="Use Qwen's general-task Thinking sampling")
     parser.add_argument("--shards", type=int, default=1)
     parser.add_argument("--shard", type=int, default=0)
     parser.add_argument("--batch-size", type=int, default=32)
@@ -217,25 +269,39 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="Exercise the pipeline without model predictions")
     args = parser.parse_args()
     dataset = PaperDataset(DATA)
-    all_users = list(range(len(dataset.users))) if args.full else [0, 1]
-    offers = list(range(len(dataset.heldout["all_options"]))) if args.full else [0, 1]
-    observations = list(range(6)) if args.full else [0, 2, 5]
+    full_grid = args.full or args.users_file is not None
+    all_users = list(range(len(dataset.users))) if full_grid else [0, 1]
+    if args.users_file is not None:
+        all_users = read_users(args.users_file, len(dataset.users))
+    offers = list(range(len(dataset.heldout["all_options"]))) if full_grid else [0, 1]
+    observations = list(range(6)) if full_grid else [0, 2, 5]
+    formats = FORMATS
+    if args.case_file is not None:
+        all_users, offers, observations, formats = read_case_file(args.case_file, dataset)
     if not (0 <= args.shard < args.shards <= len(all_users)) or args.batch_size < 1 or args.context < 1:
         parser.error("Invalid shard, batch size or context size")
     if not args.dry_run and not args.revision:
         parser.error("Pin the model with --revision for a real run")
+    if args.tensor_parallel_size < 1:
+        parser.error("Tensor parallel size must be positive")
+    if args.think_budget is not None and (args.model != MODEL or not 0 < args.think_budget < args.context):
+        parser.error("Thinking requires Qwen3.5-9B and a positive budget below the context length")
+    if args.sample_thinking and args.think_budget is None:
+        parser.error("--sample-thinking requires a Thinking budget")
     users = all_users[args.shard::args.shards]
     args.cards = args.cards.resolve()
     manifests = {
         mode: image_paths(args.cards / mode, users, offers, max(observations), dataset)
-        for mode in FORMATS[1:]
+        for mode in formats if mode != "text"
     }
     args.out.mkdir(parents=True, exist_ok=True)
     with shard_lock(args.out / f"shard-{args.shard:03d}.lock"):
         generate, version = load_generator(args)
         meta = dict(
             users=users, sets=offers, n_obs=observations, shards=args.shards, shard=args.shard,
-            model=MODEL, revision=args.revision, vllm=version, dtype="bfloat16", thinking=False,
+            model=args.model, revision=args.revision, vllm=version, dtype="bfloat16",
+            thinking=args.think_budget is not None,
+            tensor_parallel_size=args.tensor_parallel_size,
             context=args.context, batch_size=args.batch_size, sampling=SAMPLING, dry_run=args.dry_run,
             reference_commit=REFERENCE_COMMIT,
             runner_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
@@ -245,19 +311,31 @@ def main():
             },
             manifests_sha256={
                 mode: hashlib.sha256((args.cards / mode / "manifest.jsonl").read_bytes()).hexdigest()
-                for mode in FORMATS[1:]
+                for mode in manifests
             },
         )
+        if args.think_budget is not None:
+            meta["think_budget"] = args.think_budget
+            meta["thinking_code_sha256"] = hashlib.sha256(
+                Path(__file__).with_name("flight_thinking.py").read_bytes()
+            ).hexdigest()
+        if args.case_file is not None:
+            meta["formats"] = list(formats)
+        if args.sample_thinking:
+            meta["thinking_sampling"] = QWEN_THINKING_SAMPLING
         meta_path = args.out / f"shard-{args.shard:03d}.json"
         if meta_path.exists() and json.loads(meta_path.read_text(encoding="utf-8")) != meta:
             parser.error(f"Settings changed for {meta_path}. Choose a new output folder.")
         if not meta_path.exists():
             write_rows(meta_path, [meta])
-        for mode in FORMATS:
+        for mode in formats:
             directory = args.out / mode / f"shard-{args.shard:03d}"
             directory.mkdir(parents=True, exist_ok=True)
             benchmark_format(dataset, users, offers, observations, directory,
-                             manifests.get(mode, {}), generate, args.batch_size)
+                             manifests.get(mode, {}), generate, args.batch_size,
+                             repeat_shared_prediction=not args.sample_thinking)
+        if args.think_budget is not None and not args.dry_run:
+            print(f"Thinking statistics for this execution: {json.dumps(generate.stats)}", flush=True)
 
 
 if __name__ == "__main__":

@@ -326,3 +326,50 @@ The optional smoke test and local runner
 (`python3 benchmarks/visual/run_flight_pair.py --help`) can be used to check
 the pipeline. Keep their outputs under `data/generated/`. Figures and metrics
 from `--dry-run` are synthetic.
+
+### Paired flight benchmark results
+
+All comparisons use matched users, held-out offers and observation counts
+within each row of this table. Accuracy is agreement with the recorded user
+choice. The published files contain summary metrics and case manifests.
+
+| Comparison | Profiles | Offers | Report |
+| --- | ---: | ---: | --- |
+| Qwen3.5-9B and Qwen3-VL-32B-Instruct, BF16 | 140 | 100 | [CSV](benchmarks/visual/results/ada-qwen3-vl-32b-bf16-140/paired-comparison.csv) |
+| Qwen3.5-9B BF16, Thinking off and 1,024 greedy Thinking tokens | 160 | 100 | [CSV](benchmarks/visual/results/ada-qwen35-9b-thinking-160/paired-comparison.csv) |
+| Qwen3.5-9B BF16, Thinking off, 1,024 greedy tokens and 8,192 sampled tokens | 40 | 58 | [CSV](benchmarks/visual/results/ada-qwen35-9b-thinking-8192-four-formats-40/paired-comparison.csv) |
+| Qwen3.5-9B with 8,192 sampled tokens and Qwen3-VL-32B-Instruct, BF16 | 39 | 58 | [CSV](benchmarks/visual/results/ada-qwen35-9b-thinking-8192-four-formats-40/paired-32b-8192.csv) |
+
+All comparisons cover four input formats and 0–5 previous user choices. The
+32B run used the seven completed shards of eight. For the last row, the
+analysis uses the overlap with the 40-profile sample. The comparison changes
+model family, model size and Thinking mode together. The 1,024- and
+8,192-token runs also differ in how Thinking tokens are selected.
+
+The [40-profile report](benchmarks/visual/results/ada-qwen35-9b-thinking-8192-four-formats-40/summary.json)
+records case IDs, model revisions, data hashes, source links and paired
+bootstrap intervals. Each accuracy point covers 2,320 cases. The benchmarks
+use [Qiu et al.'s flight task](https://arxiv.org/abs/2503.17523) and the
+[released data](https://zenodo.org/records/17677329).
+
+#### Running and scoring the Thinking comparisons
+
+Run the Ada scripts from the repository root with the vLLM environment and
+the flight cards described above. Set `BVLM_ADA_RUNNER` to
+`benchmarks/visual/run_flight_thinking.py` for Qwen3.5-9B Thinking.
+The default budget is 1,024 tokens with greedy decoding. For the 8,192-token
+setting, pass `--think-budget 8192 --sample-thinking --context 16384 --batch-size 16`.
+Use the checkpoint revision listed in the matching report's `summary.json`.
+Only the short flight answer goes into the interaction history.
+
+Use `--users-file benchmarks/visual/users-160.json` for the 160-profile run or
+`--case-file` for a JSON object with `users`, `sets`, `n_obs` and `formats`.
+The [40-profile case file](benchmarks/visual/results/ada-qwen35-9b-thinking-8192-four-formats-40/cases.json)
+selects all matched cases used to score the sampled Thinking results.
+
+`compare_thinking_formats.py` combines the saved 8,192-token shards from
+the pilot and the later runs and scores them against the two earlier
+Qwen3.5-9B runs. Its `--help` lists the input directories. Pass the
+`study` object from the 40-profile summary as `--study`. Use
+`compare_thinking_pilot.py` for a single selection of cases. The Slurm
+runner keeps raw predictions and logs under `data/generated/`.
