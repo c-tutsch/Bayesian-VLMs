@@ -7,7 +7,7 @@ import json
 from math import ceil, floor
 from pathlib import Path
 
-from run_flight_ada import DATA, FORMATS, read_rows, write_rows
+from run_flight_ada import DATA, FORMATS, read_rows, read_users, write_rows
 
 LABELS = {
     "text": "Plain text",
@@ -17,7 +17,7 @@ LABELS = {
 }
 
 
-def load_shards(run, allow_dry_run):
+def load_shards(run, allow_dry_run, expected_users=None):
     shards = [
         json.loads(path.read_text(encoding="utf-8"))
         for path in sorted(run.glob("shard-*.json"))
@@ -33,7 +33,9 @@ def load_shards(run, allow_dry_run):
         if {k: v for k, v in row.items() if k not in ("users", "shard")} != settings:
             raise ValueError("Shards use different settings.")
     users = sorted(user for row in shards for user in row["users"])
-    expected = list(range(624)) if settings["sets"] == list(range(100)) else [0, 1]
+    expected = expected_users
+    if expected is None:
+        expected = list(range(624)) if settings["sets"] == list(range(100)) else [0, 1]
     if users != expected:
         raise ValueError("User membership is incomplete or duplicated.")
     return shards, settings, users
@@ -52,7 +54,7 @@ def predictions(run, mode, shards):
                 yield row
 
 
-def write_plot(metrics, output, smoke, dry_run, include_table=False):
+def write_plot(metrics, output, settings, n_users, include_table=False):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -65,6 +67,8 @@ def write_plot(metrics, output, smoke, dry_run, include_table=False):
         fig, ax = plt.subplots(figsize=(8.0, 4.7))
     table_values = []
     styles = (("o", "-"), ("s", "--"), ("D", "-"), ("x", ":"))
+    smoke = settings["sets"] == [0, 1] and settings["n_obs"] == [0, 2, 5]
+    dry_run = settings["dry_run"]
     full_run = not (dry_run or smoke)
     observations = sorted({row["n_obs"] for row in metrics})
     for (mode, label), (marker, line) in zip(LABELS.items(), styles, strict=True):
@@ -80,7 +84,11 @@ def write_plot(metrics, output, smoke, dry_run, include_table=False):
     elif smoke:
         title = "Flight benchmark — Ada smoke test\n2 users × 2 offers per point"
     else:
-        title = "Flight recommendation accuracy\nQwen3.5-9B BF16 · 624 profiles · 100 test offers per round"
+        model = settings["model"].split("/")[-1]
+        title = (
+            f"Flight recommendation accuracy\n{model} BF16 · "
+            f"{n_users} profiles · {len(settings['sets'])} test offers per round"
+        )
         values = [100 * row["accuracy"] for row in metrics]
         limits = (max(0, floor(min(values)) - 1), min(100, ceil(max(values)) + 1))
     ax.set(title=title, xlabel="Observed user choices", ylabel="Accuracy (%)", ylim=limits)
@@ -114,14 +122,71 @@ def write_plot(metrics, output, smoke, dry_run, include_table=False):
     plt.close(fig)
 
 
+def write_csv(path, rows):
+    with path.open("w", encoding="utf-8", newline="") as out:
+        writer = csv.DictWriter(out, fieldnames=rows[0].keys())
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def compare_with_baseline(baseline, settings, users, metrics, labels, *, compare_thinking=False):
+    shards, baseline_settings, baseline_users = load_shards(baseline, False)
+    fields = (
+        "sets", "n_obs", "dataset_sha256", "manifests_sha256", "sampling",
+        "reference_commit", "dtype", "context", "vllm",
+    )
+    if compare_thinking:
+        if baseline_settings["thinking"] or not settings["thinking"]:
+            raise ValueError("Expected a non-thinking baseline and a Thinking run.")
+        fields += ("model", "revision")
+    else:
+        fields += ("thinking",)
+    for field in fields:
+        if baseline_settings[field] != settings[field]:
+            raise ValueError(f"The baseline uses different {field}.")
+    selected = set(users)
+    if not selected.issubset(baseline_users):
+        raise ValueError("The baseline does not cover every selected user.")
+    comparison = []
+    for mode in FORMATS:
+        correct = dict.fromkeys(settings["n_obs"], 0)
+        invalid = dict.fromkeys(settings["n_obs"], 0)
+        for row in predictions(baseline, mode, shards):
+            user, n_obs, offer, rec = (row[key] for key in ("user", "n_obs", "set", "rec"))
+            if user in selected:
+                correct[n_obs] += rec == labels[user][offer]
+                invalid[n_obs] += rec is None
+        for row in metrics:
+            if row["format"] != mode:
+                continue
+            n_obs, cases = row["n_obs"], row["cases"]
+            baseline_accuracy = correct[n_obs] / cases
+            comparison.append(dict(
+                format=mode, n_obs=n_obs, cases=cases,
+                baseline_model=baseline_settings["model"], model=settings["model"],
+                baseline_accuracy=baseline_accuracy, accuracy=row["accuracy"],
+                change_pp=100 * (row["accuracy"] - baseline_accuracy),
+                baseline_invalid_rate=invalid[n_obs] / cases, invalid_rate=row["invalid_rate"],
+            ))
+    return comparison
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--plot", action="store_true")
     parser.add_argument("--allow-dry-run", action="store_true")
+    parser.add_argument("--users-file", type=Path, help="Declared JSON list for a subset run")
+    parser.add_argument("--baseline-run", type=Path, help="Completed baseline to score on the same cases")
+    parser.add_argument("--compare-thinking", action="store_true", help="Compare Thinking on/off using one checkpoint")
     args = parser.parse_args()
-    shards, settings, users = load_shards(args.run, args.allow_dry_run)
+    expected_users = read_users(args.users_file, 624) if args.users_file else None
+    shards, settings, users = load_shards(args.run, args.allow_dry_run, expected_users)
+    if args.baseline_run and settings["dry_run"]:
+        parser.error("Synthetic predictions cannot be compared with model results")
+    if args.compare_thinking and not args.baseline_run:
+        parser.error("--compare-thinking requires --baseline-run")
     for name, expected in settings["dataset_sha256"].items():
         if hashlib.sha256((DATA / name).read_bytes()).hexdigest() != expected:
             raise ValueError(f"Evaluation data changed since the run: {name}")
@@ -157,18 +222,19 @@ def main():
                 invalid=count["invalid"], invalid_rate=count["invalid"] / total,
             ))
 
-    with (args.out / "metrics.csv").open("w", encoding="utf-8", newline="") as out:
-        writer = csv.DictWriter(out, fieldnames=metrics[0].keys())
-        writer.writeheader()
-        writer.writerows(metrics)
+    write_csv(args.out / "metrics.csv", metrics)
     (args.out / "summary.json").write_text(
         json.dumps(dict(settings=settings, users=users, metrics=metrics), indent=2) + "\n", encoding="utf-8",
     )
     if args.plot:
-        smoke, dry_run = len(users) < 624, settings["dry_run"]
-        write_plot(metrics, args.out / "accuracy.png", smoke, dry_run)
-        if not (smoke or dry_run):
-            write_plot(metrics, args.out / "comparison.png", smoke, dry_run, include_table=True)
+        write_plot(metrics, args.out / "accuracy.png", settings, len(users))
+        if not settings["dry_run"] and observations == list(range(6)):
+            write_plot(metrics, args.out / "comparison.png", settings, len(users), include_table=True)
+    if args.baseline_run:
+        comparison = compare_with_baseline(
+            args.baseline_run, settings, users, metrics, labels, compare_thinking=args.compare_thinking,
+        )
+        write_csv(args.out / "paired-comparison.csv", comparison)
     print(f"Checked {sum(row['cases'] for row in metrics):,} predictions and wrote {args.out.resolve()}")
 
 
