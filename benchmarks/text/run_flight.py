@@ -16,22 +16,42 @@ because greedy thinking tends to loop until the budget runs out. --think-greedy 
 A run can cover a seeded random subset of users and option sets (--n-users, --n-sets) and score only some n_obs
 (--eval-n-obs); see plot_sampling.py for how large a subset must be. Output ids always refer to the full dataset.
 
-Writes:
-  <out>              {"user", "n_obs", "set", "rec"} per line, 624*6*100 = 374,400 lines (input for evaluate_predictions)
-  <stem>.raw.jsonl   every model answer (interaction + eval), so the parsing can be audited
-  <stem>.stats.json  parse failure rate, thought truncation rate and accuracy per n_obs
-where <stem> is <out> without its .jsonl extension.
+Normally driven by a config file, configs/<name>.yaml, whose keys are the flags below (dashes as underscores);
+flags given on the command line override the config. launch.py submits a config to SLURM with its resources.
 
-  python run_flight.py --model Qwen/Qwen2.5-7B-Instruct --out results/flight_qwen2.5-7b.jsonl
-  python run_flight.py --model Qwen/Qwen3.5-9B --thinking --out results/flight_qwen3.5-9b-think.jsonl
-  python run_flight.py --n-users 3 --out results/test-run.jsonl  # quick test on an interactive GPU node
-  python run_flight.py --dry-run --out results/flight_dry.jsonl   # fake model, no GPU/vLLM: checks the pipeline
+Writes one folder per run, runs/<date>_<config name>[-<tag>]/ (without a config: runs/<date>_<model>[-think][-<tag>]/) (or --run-dir; never overwrites an existing one):
+  predictions.jsonl     {"user", "n_obs", "set", "rec"} per line, 624*6*100 = 374,400 lines (input for evaluate_predictions)
+  predictions.jsonl.gz  the same, compressed (~1 MB): the copy that is committed
+  raw.jsonl.gz          every model answer and thought (interaction + eval), so the parsing can be audited; stays on the server
+  stats.json            parse failure rate, thought truncation rate, thought length and accuracy per n_obs
+  config.yaml           copy of the config the run was started with
+  manifest.json         everything needed to reproduce the run (model revision, code commit, library versions,
+                        generation settings, hardware, timing, checksums and location of the large files);
+                        written at start with status "running", set to "complete" at the end
+benchmarks/text/.gitignore keeps the large files out of git, so `git add runs/` only picks up the small ones.
+The old --out X.jsonl still works and writes X.jsonl, X.raw.jsonl.gz, X.stats.json, X.manifest.json next to each other.
+
+  python launch.py configs/qwen3.5-9b.yaml                               # sbatch with the config's resources
+  python run_flight.py --config configs/qwen3.5-9b.yaml --n-users 3 --tag test  # quick test, interactive node
+  python run_flight.py --model Qwen/Qwen2.5-7B-Instruct                  # -> runs/2026-12-02_qwen2.5-7b/
+  python run_flight.py --model Qwen/Qwen3.5-9B --thinking --tag subset   # -> runs/2026-12-02_qwen3.5-9b-think-subset/
+  python run_flight.py --n-users 3 --tag test   # quick test on an interactive GPU node (runs/*-test/ is gitignored)
+  python run_flight.py --dry-run                # fake model, no GPU/vLLM: checks the pipeline (runs/*-dry/ is gitignored)
 """
 
 import argparse
+import datetime
+import gzip
+import hashlib
+import shutil
 import json
+import os
+import platform
 import random
 import re
+import statistics
+import subprocess
+import sys
 from pathlib import Path
 
 INTRO = (
@@ -64,8 +84,14 @@ THINK_SAMPLING = {
 NUDGE = "\n\nConsidering the limited time, I have to give the solution based on the thinking directly now."
 
 p = argparse.ArgumentParser()
+p.add_argument("--config", help="YAML file with any of the options below (dashes as underscores); flags override it")
 p.add_argument("--model", default="Qwen/Qwen2.5-7B-Instruct")
-p.add_argument("--out", required=True)
+p.add_argument(
+    "--run-dir",
+    help="output folder (default runs/<date>_<model>[-think][-<tag>], numbered if it exists)",
+)
+p.add_argument("--tag", help="suffix for the default run folder name, e.g. subset, budgettest, test")
+p.add_argument("--out", help="legacy: X.jsonl, writes X.* files instead of a run folder")
 p.add_argument("--interaction", default="data/eval/interaction/flight.jsonl")
 p.add_argument("--heldout", default="data/eval/heldout/flight.json")
 p.add_argument("--thinking", action=argparse.BooleanOptionalAction, default=False)
@@ -80,6 +106,18 @@ p.add_argument(
     action="store_true",
     help="greedy thinking instead of THINK_SAMPLING (prone to repetition loops)",
 )
+p.add_argument(
+    "--think-sampling",
+    type=json.loads,
+    help='JSON dict overriding THINK_SAMPLING for models with other card recommendations, e.g. \'{"temperature": 0.6, "top_p": 0.95, "top_k": 20}\'',
+)
+p.add_argument(
+    "--answer-sampling",
+    type=json.loads,
+    help='JSON dict for the flight-number answer after the pre-fill (default greedy, as in the paper), e.g. '
+    '\'{"temperature": 0.7, "top_p": 0.8, "top_k": 20}\'; max_tokens/stop are fixed',
+)
+p.add_argument("--note", default="", help="free-text purpose of the run, stored in the manifest")
 p.add_argument(
     "--think-close",
     help="text that closes a thought, if auto-detection from the tokenizer is wrong for a model",
@@ -158,8 +196,212 @@ assert (
 )
 
 
-def make_generate(args):
-    """Returns generate(convs) -> [(raw_text, thought_truncated)]."""
+GREEDY = {"temperature": 0}
+
+
+def answer_sampling(args):
+    """Sampling for the answer tokens after the pre-fill: greedy unless --answer-sampling is given."""
+    return args.answer_sampling or GREEDY
+
+
+def is_sampled(args):
+    """True if identical prompts can give different answers (sampled thought or sampled answer)."""
+    think = args.thinking and not args.think_greedy
+    return think or answer_sampling(args).get("temperature", 1.0) > 0
+
+
+def think_sampling(args):
+    """Sampling for the thought: greedy, the --think-sampling override, or THINK_SAMPLING (Qwen3.5 card)."""
+    if args.think_greedy:
+        return {"temperature": 0}
+    return args.think_sampling or THINK_SAMPLING
+
+
+def length_summary(lens):
+    """Mean / median / p95 / max of thought lengths in tokens (None without thinking)."""
+    lens = sorted(n for n in lens if n is not None)
+    if not lens:
+        return None
+    return {
+        "mean": statistics.fmean(lens),
+        "p50": lens[len(lens) // 2],
+        "p95": lens[min(len(lens) - 1, int(0.95 * len(lens)))],
+        "max": lens[-1],
+        "n": len(lens),
+    }
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def output_paths(args):
+    """{"dir", "predictions", "raw", "stats", "manifest"} for --run-dir, --out (legacy) or the default run folder."""
+    if args.out:
+        stem = args.out.removesuffix(".jsonl")  # not with_suffix: model names contain dots (qwen2.5-7b)
+        d = Path(args.out).parent
+        names = {"predictions": f"{stem}.jsonl", "raw": f"{stem}.raw.jsonl"}
+        names |= {"stats": f"{stem}.stats.json", "manifest": f"{stem}.manifest.json"}
+    else:
+        if args.run_dir:
+            d = Path(args.run_dir)
+        else:
+            if args.config:  # the config name already says model and mode
+                short, tags = Path(args.config).stem, [args.tag, "dry" if args.dry_run else None]
+            else:
+                short = args.model.split("/")[-1].lower().removesuffix("-instruct")
+                tags = ["think" if args.thinking else None, args.tag, "dry" if args.dry_run else None]
+            name = "_".join([datetime.date.today().isoformat(), "-".join([short] + [t for t in tags if t])])
+            d, i = Path("runs") / name, 2
+            while d.exists():  # never overwrite an earlier run
+                d, i = Path("runs") / f"{name}-{i}", i + 1
+        names = {k: str(d / f) for k, f in [("predictions", "predictions.jsonl"), ("raw", "raw.jsonl"),
+                                             ("stats", "stats.json"), ("manifest", "manifest.json")]}
+    if args.run_dir and Path(names["manifest"]).exists():
+        raise SystemExit(f"{names['manifest']} exists; pick a new --run-dir instead of overwriting a run")
+    d.mkdir(parents=True, exist_ok=True)
+    return {"dir": d, **{k: Path(v) for k, v in names.items()}}
+
+
+def gzip_file(src, remove=False):
+    dst = Path(f"{src}.gz")
+    with open(src, "rb") as fi, gzip.open(dst, "wb", compresslevel=9) as fo:
+        shutil.copyfileobj(fi, fo, 1 << 20)
+    if remove:
+        src.unlink()
+    return dst
+
+
+def file_record(path):
+    """Where a large file lives and how to check a copy of it."""
+    path = Path(path)
+    return {
+        "path": str(path.resolve()),
+        "host": platform.node(),
+        "bytes": path.stat().st_size,
+        "sha256": sha256(path),
+    }
+
+
+def git(*cmd):
+    """Output of a git command run next to this script, or None outside a repo / without git."""
+    try:
+        return subprocess.run(
+            ["git", *cmd],
+            cwd=Path(__file__).resolve().parent,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def versions(*pkgs):
+    from importlib.metadata import PackageNotFoundError, version
+
+    out = {}
+    for name in pkgs:
+        try:
+            out[name] = version(name)
+        except PackageNotFoundError:
+            out[name] = None
+    return out
+
+
+def gpu_info():
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            return [torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())]
+    except ImportError:
+        pass
+    return []
+
+
+def base_manifest(args, engine):
+    """Static part of the run manifest. Field names follow the visual runner's summary.json settings where they overlap."""
+    script = Path(__file__).resolve()
+    return {
+        "status": "running",
+        "note": args.note,
+        "argv": sys.argv,
+        "config": (
+            {"path": args.config, "sha256": sha256(args.config), "values": args.config_values}
+            if args.config
+            else None
+        ),
+        "model": args.model,
+        "revision": engine.get("revision"),
+        "dtype": engine.get("dtype"),
+        "thinking": args.thinking,
+        "think_budget": args.think_budget if args.thinking else None,
+        "think_sampling": think_sampling(args) if args.thinking else None,
+        "think_close": engine.get("think_close"),
+        "think_nudge": NUDGE if args.thinking else None,
+        "samples_per_prompt": SAMPLES_PER_PROMPT if is_sampled(args) else 1,
+        "prefill": PREFILL,
+        "system_prompt": None,
+        "chat_template_kwargs": {"enable_thinking": args.thinking},
+        "chat_template_sha256": engine.get("chat_template_sha256"),
+        "sampling": {
+            **answer_sampling(args),
+            "max_tokens": 4,
+            "stop": ["."],
+            "include_stop_str_in_output": True,
+        },
+        "context": args.max_model_len,
+        "tensor_parallel_size": args.tp,
+        "enable_prefix_caching": True,
+        "mamba_cache_mode": "align",
+        "seed": args.seed,
+        "n_users": args.n_users or 624,
+        "n_sets": args.n_sets or 100,
+        "n_obs": args.eval_n_obs,
+        "dry_run": args.dry_run,
+        "dataset_sha256": {
+            args.interaction: sha256(args.interaction),
+            args.heldout: sha256(args.heldout),
+        },
+        "reference_commit": git("rev-parse", "HEAD"),
+        "git_dirty": bool(git("status", "--porcelain", "--", str(script))),
+        "runner_sha256": sha256(script),
+        "versions": {
+            "python": platform.python_version(),
+            **versions("vllm", "torch", "transformers"),
+        },
+        "hardware": {
+            "host": platform.node(),
+            "gpus": gpu_info(),
+            "slurm_job_id": os.environ.get("SLURM_JOB_ID"),
+            "slurm_partition": os.environ.get("SLURM_JOB_PARTITION"),
+        },
+        "start": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+        "end": None,
+    }
+
+
+def resolve_revision(model, cfg):
+    """Hugging Face commit sha of the loaded weights (the "main" in vLLM's config is only a branch name)."""
+    rev = getattr(cfg, "revision", None)
+    if rev and len(rev) == 40:
+        return rev
+    try:
+        from huggingface_hub import HfApi
+
+        return HfApi().model_info(model, revision=rev or "main").sha
+    except Exception as e:  # offline node, private model, ...
+        print(f"warning: could not resolve model revision: {e}", flush=True)
+        return rev
+
+
+def make_generate(args, engine):
+    """Returns generate(convs) -> [(raw_text, thought_truncated, thought_tokens or None)]."""
     if args.dry_run:
         fake_rng = random.Random(1)
         fakes = [" {}.", " {}.", " none."]
@@ -167,12 +409,13 @@ def make_generate(args):
         def fake(_):
             answer = PREFILL + fake_rng.choice(fakes).format(fake_rng.randint(1, 3))
             if not args.thinking:
-                return answer, False
+                return answer, False, None
             cut = fake_rng.random() < 0.2
             thought = "Flight 1 is long, Flight 3 is cheap. Let me weigh this" + (
                 NUDGE if cut else "."
             )
-            return thought + THINK_CLOSE["</think>"] + answer, cut
+            n = args.think_budget if cut else fake_rng.randint(50, args.think_budget - 1)
+            return thought + THINK_CLOSE["</think>"] + answer, cut, n
 
         return lambda convs: [fake(c) for c in convs]
 
@@ -186,19 +429,31 @@ def make_generate(args):
         seed=args.seed,
         mamba_cache_mode="align",  # prefix caching for hybrid models (Qwen3.5); ignored by plain transformers
     )
+    cfg = llm.llm_engine.model_config
+    engine["revision"] = resolve_revision(args.model, cfg)
+    engine["dtype"] = str(cfg.dtype).removeprefix("torch.")
+    template = getattr(llm.get_tokenizer(), "chat_template", None)
+    if isinstance(template, str):
+        engine["chat_template_sha256"] = hashlib.sha256(template.encode()).hexdigest()
     # No system message: each model's chat template applies its own default (Qwen2.5 inserts one).
     kw = {"enable_thinking": args.thinking}  # templates without this variable ignore it
-    # Same answer sampling in both modes: greedy, as in the paper, and only the flight number after the pre-fill.
-    answer_sp = SamplingParams(
-        temperature=0, max_tokens=4, stop=["."], include_stop_str_in_output=True
-    )
+    # Same answer sampling in both modes: greedy by default, as in the paper, and only the flight number after the
+    # pre-fill. Every SamplingParams field not set here takes vLLM's default (temperature 1.0, top_p 1, top_k off,
+    # no penalties); the model's generation_config.json is NOT applied, because explicit SamplingParams are passed.
+    answer_kw = {**answer_sampling(args), "max_tokens": 4, "stop": ["."], "include_stop_str_in_output": True}
+
+    def answer_sps(n):
+        # One seed per request, so sampled answers are reproducible and repeats of a prompt differ.
+        if answer_kw.get("temperature", 1.0) == 0:
+            return SamplingParams(**answer_kw)
+        return [SamplingParams(**answer_kw, seed=args.seed + 10_000_000 + i) for i in range(n)]
 
     if not args.thinking:
         return lambda convs: [
-            (PREFILL + o.outputs[0].text, False)
+            (PREFILL + o.outputs[0].text, False, None)
             for o in llm.chat(
                 [c + [{"role": "assistant", "content": PREFILL}] for c in convs],
-                answer_sp,
+                answer_sps(len(convs)),
                 add_generation_prompt=False,
                 continue_final_message=True,
                 chat_template_kwargs=kw,
@@ -217,10 +472,8 @@ def make_generate(args):
         )
     end_id = vocab[end]
     close = args.think_close or THINK_CLOSE[end]
-    if args.think_greedy:
-        sampling = {"temperature": 0}
-    else:
-        sampling = THINK_SAMPLING
+    engine["think_close"] = close
+    sampling = think_sampling(args)
     print(
         f"thinking: stop at {end!r}, close with {close!r}, budget {args.think_budget}, sampling {sampling}",
         flush=True,
@@ -261,28 +514,66 @@ def make_generate(args):
             ],
             use_tqdm=True,
         )
-        heads, cont, cuts = [], [], []
+        heads, cont, cuts, lens = [], [], [], []
         for x, o in zip(prompts, think):
             out = o.outputs[0]
             thought = list(out.token_ids)
             if thought and thought[-1] == end_id:
                 thought.pop()
             cut = out.finish_reason == "length"
+            lens.append(len(thought))
             suffix = (NUDGE if cut else "") + close + PREFILL
             heads.append(out.text.split(end)[0] + suffix)
             cont.append({"prompt_token_ids": x + thought + ids(suffix)})
             cuts.append(cut)
-        answers = llm.generate(cont, answer_sp, use_tqdm=True)
-        return [(h + o.outputs[0].text, c) for h, o, c in zip(heads, answers, cuts)]
+        answers = llm.generate(cont, answer_sps(len(cont)), use_tqdm=True)
+        return [
+            (h + o.outputs[0].text, c, n)
+            for h, o, c, n in zip(heads, answers, cuts, lens)
+        ]
 
     return generate
 
 
-def main():
-    args = p.parse_args()
-    generate = make_generate(args)
+# Config keys that only launch.py uses.
+LAUNCH_ONLY = {"slurm"}
 
-    copies = 1 if args.think_greedy or not args.thinking else SAMPLES_PER_PROMPT
+
+def load_config(path):
+    """YAML config -> {dest: value}; unknown keys are an error so typos don't silently fall back to defaults."""
+    import yaml
+
+    cfg = yaml.safe_load(Path(path).read_text()) or {}
+    dests = {a.dest for a in p._actions} - {"help", "config"}
+    unknown = set(cfg) - dests - LAUNCH_ONLY
+    if unknown:
+        raise SystemExit(f"{path}: unknown keys {sorted(unknown)}; valid: {sorted(dests)}")
+    return {k: v for k, v in cfg.items() if k not in LAUNCH_ONLY}, cfg
+
+
+def parse_args():
+    pre = argparse.ArgumentParser(add_help=False)
+    pre.add_argument("--config")
+    known, _ = pre.parse_known_args()
+    args_cfg, full_cfg = load_config(known.config) if known.config else ({}, None)
+    p.set_defaults(**args_cfg)
+    args = p.parse_args()
+    if isinstance(args.eval_n_obs, list):  # from YAML: a list instead of "0,5"
+        args.eval_n_obs = sorted({int(k) for k in args.eval_n_obs})
+    if isinstance(args.eval_n_obs, int):
+        args.eval_n_obs = [args.eval_n_obs]
+    args.config_values = full_cfg
+    return args
+
+
+def main():
+    args = parse_args()
+    if args.out and (args.run_dir or args.tag):
+        p.error("--out (legacy) can't be combined with --run-dir/--tag")
+    engine = {}
+    generate = make_generate(args, engine)
+
+    copies = SAMPLES_PER_PROMPT if is_sampled(args) else 1
 
     def run(convs):
         # Identical prompts give identical greedy answers, so each distinct prompt runs once (n_obs=0 has only
@@ -326,19 +617,36 @@ def main():
         "thinking": args.thinking,
         "think_budget": args.think_budget if args.thinking else None,
         "think_greedy": args.think_greedy if args.thinking else None,
+        "think_sampling": think_sampling(args) if args.thinking else None,
+        "answer_sampling": answer_sampling(args),
+        "max_model_len": args.max_model_len,
+        "tp": args.tp,
         "seed": args.seed,
         "users": user_ids,  # to compare other runs on exactly the same subset
         "sets": set_ids,
         "eval": {},
         "interaction": {},
     }
-    out = Path(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    stem = str(out).removesuffix(
-        ".jsonl"
-    )  # not with_suffix: model names contain dots (qwen2.5-7b)
+    paths = output_paths(args)
+    out, stats_path, manifest_path = paths["predictions"], paths["stats"], paths["manifest"]
+    print("run folder:", paths["dir"], flush=True)
+    if args.config and not args.out:
+        shutil.copyfile(args.config, paths["dir"] / "config.yaml")
+    if os.environ.get("RUN_DIR_FILE"):  # run_flight.sh copies the SLURM logs there at the end
+        Path(os.environ["RUN_DIR_FILE"]).write_text(str(paths["dir"].resolve()))
+    manifest = base_manifest(args, engine)
+    manifest["run_id"] = paths["dir"].name if not args.out else Path(args.out).stem
 
-    with open(out, "w") as f, open(f"{stem}.raw.jsonl", "w") as fraw:
+    def write_manifest(status):
+        manifest["status"] = status
+        manifest["outcome"] = {"eval": stats["eval"], "interaction": stats["interaction"]}
+        if status != "running":
+            manifest["end"] = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+        manifest_path.write_text(json.dumps(manifest, indent=2))
+
+    write_manifest("running")
+
+    with open(out, "w") as f, open(paths["raw"], "w") as fraw:
         for k in range(last + 1):
             if k in args.eval_n_obs:
                 # Eval branches after k rounds: same prefix for all sets of a user, so vLLM prefix caching reuses it.
@@ -348,11 +656,13 @@ def main():
                     for s in sets
                 ]
                 fails = correct = cuts = 0
-                for i, (text, cut) in enumerate(run(convs)):
+                lens = []
+                for i, (text, cut, n_think) in enumerate(run(convs)):
                     u, j = divmod(i, len(sets))
                     uid, sid = user_ids[u], set_ids[j]
                     rec = parse(visible(text))
                     cuts += cut
+                    lens.append(n_think)
                     fraw.write(
                         json.dumps(
                             {
@@ -362,6 +672,7 @@ def main():
                                 "set": sid,
                                 "text": text,
                                 "think_truncated": cut,
+                                "think_tokens": n_think,
                                 "rec": rec,
                             }
                         )
@@ -380,11 +691,13 @@ def main():
                 stats["eval"][k] = {
                     "parse_fail": fails / len(convs),
                     "think_truncated": cuts / len(convs),
+                    "think_tokens": length_summary(lens),
                     "accuracy": correct / len(convs),
                 }
                 print(f"n_obs={k}", stats["eval"][k], flush=True)
                 # Written every round so a job killed by the time limit still leaves stats behind.
-                Path(f"{stem}.stats.json").write_text(json.dumps(stats, indent=2))
+                stats_path.write_text(json.dumps(stats, indent=2))
+                write_manifest("running")
             if k == last:
                 break
 
@@ -400,10 +713,14 @@ def main():
                 for h, pre, r in zip(hist, pending, rows)
             ]
             fails = cuts = 0
-            for u, (conv, (text, cut), r) in enumerate(zip(convs, run(convs), rows)):
+            lens = []
+            for u, (conv, (text, cut, n_think), r) in enumerate(
+                zip(convs, run(convs), rows)
+            ):
                 ans, choice = visible(text), r["rounds"][k]["user_idx"]
                 rec = parse(ans)
                 cuts += cut
+                lens.append(n_think)
                 fraw.write(
                     json.dumps(
                         {
@@ -412,6 +729,7 @@ def main():
                             "round": k + 1,
                             "text": text,
                             "think_truncated": cut,
+                            "think_tokens": n_think,
                             "rec": rec,
                         }
                     )
@@ -432,13 +750,20 @@ def main():
             stats["interaction"][k + 1] = {
                 "parse_fail": fails / len(rows),
                 "think_truncated": cuts / len(rows),
+                "think_tokens": length_summary(lens),
             }
 
-    Path(f"{stem}.stats.json").write_text(json.dumps(stats, indent=2))
+    stats_path.write_text(json.dumps(stats, indent=2))
     keys = {(d["user"], d["n_obs"], d["set"]) for d in map(json.loads, open(out))}
     assert len(keys) == len(rows) * len(args.eval_n_obs) * len(sets), (
         "missing or duplicate predictions"
     )
+    # Compressed copies: predictions.jsonl.gz is committed, raw.jsonl.gz stays on the server (checksum + path below).
+    manifest["files"] = {
+        "predictions": file_record(gzip_file(out)),
+        "raw": file_record(gzip_file(paths["raw"], remove=True)),
+    }
+    write_manifest("complete")
     print("wrote", out, len(keys), "predictions")
 
 

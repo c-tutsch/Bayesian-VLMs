@@ -1,3 +1,21 @@
-results/test-run.*
+# Large files generated on the server. They stay there (checksum + path in each manifest.json);
+# everything else in a run folder (manifest.json, stats.json, predictions.jsonl.gz, slurm.out) is committed.
+runs/*/predictions.jsonl
+runs/*/raw.jsonl
+runs/*/raw.jsonl.gz
+runs/*/*.raw.jsonl
+runs/*/slurm.err
+
+# Test and dry runs (--tag test, --dry-run) are never committed
+runs/*-test/
+runs/*-test-[0-9]*/
+runs/*-dry/
+runs/*-dry-[0-9]*/
+
+# Legacy --out layout
 *.raw.jsonl
+*.raw.jsonl.gz
+results/test-run.*
+
+# SLURM writes here; run_flight.sh copies the logs into the run folder
 slurm_logs/

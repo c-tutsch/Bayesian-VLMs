@@ -1,0 +1,8 @@
+# Reproduces runs/2026-11-16_qwen3.5-9b.
+model: Qwen/Qwen3.5-9B
+note: Qwen3.5-9B, full benchmark, thinking off
+thinking: false
+max_model_len: 8192
+slurm:
+  gres: gpu:1
+  time: "02:00:00"

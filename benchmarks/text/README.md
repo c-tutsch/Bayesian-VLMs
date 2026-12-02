@@ -13,30 +13,62 @@ pip install -r requirements.txt   # vLLM, Linux + CUDA only
 
 For each of the 624 simulated users in `data/eval/interaction/flight.jsonl`, the model plays 5 rounds of "Which flight is the best option?". After each round it gets feedback based on its own answer (prompt wording follows Supp. Table H3). After 0..5 rounds (`n_obs`), the conversation branches off once for each of the 100 held-out option sets in `data/eval/heldout/flight.json` (Supp. Fig. A1). These branches never go back into the main conversation. Answers are decoded greedily; with `--thinking`, the thought is sampled with the Qwen3.5 model card's settings (`THINK_SAMPLING`) and a fixed seed (greedy thinking tends to loop until the budget runs out). No system prompt is set, so each model uses its chat template's default.
 
-Output for `--out X.jsonl`:
+Each run writes one folder, `runs/<date>_<model>[-think][-<tag>]/` (`--tag` to tell runs apart, `--run-dir` to choose the path; an existing run is never overwritten):
 
-- `X.jsonl`: `{"user", "n_obs", "set", "rec"}` per line, 624 × 6 × 100 = 374,400 lines, the input for the team's `evaluate_predictions`
-- `X.raw.jsonl`: every model answer, for checking how answers were parsed
-- `X.stats.json`: parse failure rate and accuracy per `n_obs`
+| File | Content | In git |
+| --- | --- | --- |
+| `manifest.json` | everything needed to reproduce the run: model and HF revision, code commit and script hash (`git_dirty` if uncommitted changes), vLLM/torch/transformers versions, chat-template hash, generation and thinking settings, data hashes, GPUs, SLURM job id, start/end time, checksum and server path of the large files. Written at start with `status: running`, set to `complete` at the end (a job killed by the time limit stays `running`) | yes |
+| `stats.json` | parse failure rate, thought truncation rate, thought length (tokens: mean, p50, p95, max) and accuracy per `n_obs` | yes |
+| `predictions.jsonl.gz` | `{"user", "n_obs", "set", "rec"}` per line, 624 × 6 × 100 = 374,400 lines, the input for the team's `evaluate_predictions` (~1 MB compressed) | yes |
+| `slurm.out` | SLURM stdout, copied by `run_flight.sh` when the job ends | yes |
+| `predictions.jsonl` | uncompressed predictions | no |
+| `raw.jsonl.gz` | every model answer and thought, for checking how answers were parsed (tens to hundreds of MB) | no, stays on the server |
+| `slurm.err` | vLLM progress bars | no |
 
-Without `--thinking`, the assistant turn is pre-filled with `The best option is Flight` (the answer format from Supp. Table H3), and the model only completes the number. With `--thinking`, the model generates freely and a regex parser extracts the answer. Unparseable answers get a seeded random flight (counted in the stats). The model's visible answer, with thinking stripped, stays in the history. vLLM prefix caching reuses each user's history across its 100 held-out queries.
+`.gitignore` handles the split, so on the server `git add runs/ && git commit` picks up only the small files. Folders ending in `-test` or `-dry` are ignored completely. `runs/` also holds the backfilled manifests of the runs from before this layout (`"backfilled": true`, with an `unknown` list for what could not be recovered and `evidence` for where each value comes from). After a run, `python make_report.py` (or `uv run make_report.py`) regenerates [RESULTS.md](RESULTS.md) and its figures from `runs/`; commit them together with the run. `plot_results.py` and `plot_sampling.py` read `runs/` and write `figures/`. The old `--out X.jsonl` still works and writes `X.*` files next to each other.
+
+The assistant answer is pre-filled with `The best option is Flight` (the answer format from Supp. Table H3), and the model only completes the number. With `--thinking`, the model first thinks freely up to `--think-budget` tokens; the script then closes the thought (with a short "answer now" nudge if the budget ran out) and pre-fills the same answer format. Unparseable answers get a seeded random flight (counted in the stats). The model's visible answer, with thinking stripped, stays in the history. vLLM prefix caching reuses each user's history across its 100 held-out queries.
 
 ## Run
 
+Every run is described by a config file in `configs/` (YAML, one file per model and mode, comments explain the choices). The config name becomes the run folder name, and the config is copied into the run folder and the manifest, so each result says exactly how it was produced.
+
 ```bash
-# 1. Quick test on an interactive GPU node (3 users = 1,815 prompts, a few minutes)
+# 1. Quick test on an interactive GPU node (3 users, a few minutes); -test folders are not committed
 bash run_interactive.sh
 conda activate bayes-bench
-python run_flight.py --n-users 3 --out results/test-run.jsonl
-# check results/test-run.stats.json (parse_fail should be ~0) and skim results/test-run.raw.jsonl
+python run_flight.py --config configs/qwen3.5-9b.yaml --n-users 3 --tag test
+# check runs/<date>_qwen3.5-9b-test/stats.json (parse_fail should be ~0) and skim raw.jsonl.gz (zless)
 
-# 2. Full run as a batch job
-mkdir -p slurm_logs && sbatch run_flight.sh --model Qwen/Qwen2.5-7B-Instruct --out results/flight_qwen2.5-7b.jsonl
+# 2. Full run as a batch job: GPUs and time limit come from the config's slurm: section
+python launch.py configs/qwen3.5-9b.yaml            # add --print to only show the sbatch command
+# -> runs/<date>_qwen3.5-9b/
+
+# 3. When it's done
+python make_report.py && git add runs/ RESULTS.md figures/ && git commit
 ```
+
+New model or setting: copy the closest config, change it, give it a name that says what it is (`qwen3.8-27b-think-budget16k.yaml`). One-off overrides go after `--` and are recorded in the manifest's `argv`: `python launch.py configs/qwen3.8-27b.yaml -- --n-users 30 --tag pilot`. Unknown keys in a config are an error, so a typo can't silently fall back to a default.
+
+| Config | Purpose |
+| --- | --- |
+| `qwen2.5-7b.yaml`, `qwen2.5-32b.yaml` | paper reference models, full benchmark (reproduce the runs from Nov 12 and 15) |
+| `qwen3.5-9b.yaml` | Qwen3.5-9B without thinking, full benchmark |
+| `qwen3.5-9b-think-subset.yaml` | Qwen3.5-9B thinking, 174 × 58 subset, n_obs 0 and 5 (the Nov 27 run) |
+| `qwen3.8-27b.yaml` | Qwen3.8-27B without thinking, full benchmark, greedy answer (comparable with all other runs) |
+| `qwen3.8-27b-cardsampling.yaml` | the same with the model card's non-thinking sampling for the answer |
+| `qwen3.8-27b-think-budgettest.yaml` | thinking token budget test: 32k budget, 30 × 10 subset, n_obs 0 and 5 |
+| `gemma4-26b-moe.yaml`, `gemma4-26b-moe-think-budgettest.yaml` | second model family, same two steps |
+
+Sampling fields that a config leaves out take vLLM's defaults (temperature 1.0, top_p 1.0, top_k off, min_p 0, no presence or repetition penalty). The model's `generation_config.json` is not applied, because the script always passes explicit sampling parameters, so write every model-card value into the config.
+
+Every config key is one of the options below (dashes become underscores, e.g. `think_budget: 8192`), plus `slurm:` with `gres`, `time`, `mem`, `cpus_per_task`, `partition` for `launch.py`. The same options also work as command-line flags; flags override the config.
 
 | Option            | Meaning                                                                              |
 | ----------------- | ------------------------------------------------------------------------------------ |
+| `--config`        | YAML config file (see above)                                                         |
 | `--model`         | Hugging Face id (default `Qwen/Qwen2.5-7B-Instruct`)                                 |
+| `--tag`, `--run-dir` | Suffix for the run folder name / explicit run folder                              |
 | `--n-users`       | Seeded random subset of users (default all 624); subsets fail `evaluate_predictions` |
 | `--n-sets`        | Seeded random subset of held-out option sets (default all 100)                       |
 | `--eval-n-obs`    | Which n_obs to score, e.g. `0,5` (default all six)                                   |
@@ -44,6 +76,9 @@ mkdir -p slurm_logs && sbatch run_flight.sh --model Qwen/Qwen2.5-7B-Instruct --o
 | `--think-greedy`  | Greedy thinking instead of `THINK_SAMPLING`                                          |
 | `--thinking`      | Reasoning on (default off)                                                           |
 | `--think-budget`  | Token budget for thinking output (default 4096)                                      |
+| `--think-sampling` | Sampling for the thought, replacing `THINK_SAMPLING` (Qwen3.5 card); a mapping in YAML, a JSON dict as a flag |
+| `--answer-sampling` | Sampling for the flight number after the pre-fill (default greedy, as in the paper); a mapping in YAML, a JSON dict as a flag |
+| `--note`          | Free-text purpose of the run, stored in the manifest                                 |
 | `--max-model-len` | vLLM context length (default 16384), raise if raising thinking budget                |
 | `--tp`            | Tensor-parallel GPUs, e.g. `--tp 2` with `sbatch --gres=gpu:2`                       |
 | `--dry-run`       | Fake model, no GPU: checks only the pipeline and output format                       |
@@ -53,8 +88,7 @@ mkdir -p slurm_logs && sbatch run_flight.sh --model Qwen/Qwen2.5-7B-Instruct --o
 A full thinking run takes about a week on one L40S. `plot_sampling.py` (uses the full non-thinking results; `uv run plot_sampling.py`, or `pip install matplotlib` in the conda env and `python plot_sampling.py`) shows how far a subset lands from the full result: about 3 users per option set is the most efficient. Recommended:
 
 ```bash
-sbatch --time=24:00:00 run_flight.sh --model Qwen/Qwen3.5-9B --thinking --think-budget 8192 \
-  --n-users 174 --n-sets 58 --eval-n-obs 0,5 --out results/flight_qwen3.5-9b-think.jsonl
+python launch.py configs/qwen3.5-9b-think-subset.yaml
 ```
 
 Expected runtime (from a 30-user pilot: thoughts average ~4,200 tokens, 0.3 % hit the 8192 budget, ~2.7 s per prompt): n_obs=0 2,900 prompts ≈ 2 h, 5 interaction rounds ≈ 40 min, n_obs=5 10,092 prompts ≈ 8 h, so ≈ 11 h. Stats are written after n_obs=0, so the cutoff rate can be checked after ~2.5 h.
