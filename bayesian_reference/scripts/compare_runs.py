@@ -296,7 +296,7 @@ def main_table(rows: Sequence[dict]) -> tuple[list[str], list[list[str]]]:
 
 def deviation_table(rows: Sequence[dict]) -> tuple[list[str], list[list[str]]]:
     header = ["n_obs", "name", "ours", "paper (approx.)", "deviation", "deviation/SE"]
-    body = [[str(r["n_obs"]), _display_name(r), _pm(r, "success"), _cell(r["paper_approx"], 2),
+    body = [[str(r["n_obs"]), _display_name(r), _pm(r, "success"), _cell(r["paper_approx"], 3),
              f"{r['deviation']:+.4f}", _cell(r["deviation_over_se"], 2)]
             for r in rows if r["paper_approx"] is not None]
     return header, body

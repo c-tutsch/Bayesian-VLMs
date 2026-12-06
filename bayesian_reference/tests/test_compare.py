@@ -222,9 +222,9 @@ def test_paper_deviation_maths():
 def test_example_paper_file():
     paper = compare_runs.load_paper_approx(EXAMPLE_PAPER)
     assert paper["values"] == {
-        "qwen2.5-7b": {1: 0.37, 5: 0.37},
-        "qwen2.5-32b": {1: 0.42, 5: 0.49},
-        "bayesian": {1: 0.58, 5: 0.81},
+        "qwen2.5-7b": {1: 0.365, 2: 0.358, 3: 0.363, 4: 0.362, 5: 0.365},
+        "qwen2.5-32b": {1: 0.422, 2: 0.455, 3: 0.471, 4: 0.480, 5: 0.489},
+        "bayesian": {1: 0.580, 2: 0.673, 3: 0.737, 4: 0.780, 5: 0.812},
     }
     assert "approximate" in paper["description"].lower()
     assert set(paper["sources"]) == set(paper["values"])
@@ -453,10 +453,12 @@ def test_compare_runs_cli(world_files, three_runs, tmp_path, capsys):
     j = json.loads((out / "t.json").read_text(encoding="utf-8"))
     assert j["n_obs"] == [0, 1, 5] and len(j["rows"]) == 15 and "over users" in j["se"]
     bayes5 = next(r for r in j["rows"] if r["name"] == "bayesian" and r["n_obs"] == 5)
-    assert bayes5["paper_approx"] == 0.81
-    assert bayes5["deviation"] == pytest.approx(bayes5["success"] - 0.81)
+    assert bayes5["paper_approx"] == 0.812
+    assert bayes5["deviation"] == pytest.approx(bayes5["success"] - 0.812)
     md = (out / "t.md").read_text(encoding="utf-8")
     assert "| n_obs | name | success |" in md and "deviation/SE" in md
+    assert "| 0.812 |" in md
+    assert next(r for r in rows if r["name"] == "bayesian" and r["n_obs"] == "5")["paper_approx"] == "0.812"
 
 
 def test_compare_runs_cli_errors(world_files, three_runs, capsys):

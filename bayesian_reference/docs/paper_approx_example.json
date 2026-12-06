@@ -1,13 +1,13 @@
 {
- "description": "APPROXIMATE accuracies of Qiu et al. (Nature Communications 2026), flight task, read from the paper's figures (not exact; reading error of about 1-2 points). Keys: run name (as in NAME=PATH) or 'bayesian' / 'oracle'; inner keys: n_obs.",
+ "description": "APPROXIMATE accuracies of Qiu et al. (Nature Communications 2026), flight task, read from the paper's figures (not exact; reading error of about 0.3 points (Fig. G18, digitized)). Keys: run name (as in NAME=PATH) or 'bayesian' / 'oracle'; inner keys: n_obs.",
  "values": {
-  "qwen2.5-7b": {"1": 0.37, "5": 0.37},
-  "qwen2.5-32b": {"1": 0.42, "5": 0.49},
-  "bayesian": {"1": 0.58, "5": 0.81}
+  "qwen2.5-7b": {"1": 0.365, "2": 0.358, "3": 0.363, "4": 0.362, "5": 0.365},
+  "qwen2.5-32b": {"1": 0.422, "2": 0.455, "3": 0.471, "4": 0.480, "5": 0.489},
+  "bayesian": {"1": 0.580, "2": 0.673, "3": 0.737, "4": 0.780, "5": 0.812}
  },
  "sources": {
-  "qwen2.5-7b": "approximate, read from paper figures; value taken from the BVLM-17 task description, not verified by us against the figures",
-  "qwen2.5-32b": "approximate, read from paper figures; value taken from the BVLM-17 task description, not verified by us against the figures",
-  "bayesian": "approximate, read from paper figures (Fig. G18, see README_internal.md section 8)"
+  "qwen2.5-7b": "Qiu et al., Supplementary Information, Fig. G18, digitized from the figure (reading error about 0.3 points)",
+  "qwen2.5-32b": "Qiu et al., Supplementary Information, Fig. G18, digitized from the figure (reading error about 0.3 points)",
+  "bayesian": "Qiu et al., Supplementary Information, Fig. G18, digitized from the figure (reading error about 0.3 points)"
  }
 }
