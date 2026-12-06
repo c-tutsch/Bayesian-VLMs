@@ -90,3 +90,18 @@ DURATION_STEP_MIN = 117
 # Price: $100 to $1000 in 11 steps of $90.
 PRICE_START = 100
 PRICE_STEP = 90
+
+# bayes_ref/belief_metrics.py (regret decomposition of Sun et al., arXiv 2609.38005, section 3).
+# Actions whose expected loss is within this absolute distance of the minimum count as tied. Chosen by us: the paper
+# does not discuss ties. Tied belief-implied actions are averaged uniformly (expected loss under uniform tie-breaking).
+BELIEF_TIE_ATOL = 1e-12
+# A belief vector is accepted if |sum - 1| <= this. Chosen by us (not from the paper); entries must also be >= 0.
+PROB_SUM_ATOL = 1e-6
+# kl_divergence clips p_hat from below at this value so that a stated 0 gives a finite KL. Chosen by us; the paper
+# reports no KL metric. The choice sets the cap on a single term: -log(1e-6) is about 13.8 nats.
+KL_CLIP_EPS = 1e-6
+# Records with a null action or a null (unusable) belief: "exclude" drops them from all three regrets, so the
+# decomposition holds on the same cases, and they are counted separately. This is our choice, not the paper's;
+# the paper does not say how failed answers enter the regrets.
+FAILED_RECORD_REGRET_POLICY = "exclude"
+FAILED_RECORD_REGRET_POLICIES = ("exclude",)

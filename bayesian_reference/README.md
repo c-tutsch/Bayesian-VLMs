@@ -80,6 +80,22 @@ Every command takes the same `--users`, `--n-obs` and `--sets` flags as `evaluat
        --paper-approx docs/paper_approx_example.json
    ```
 
+## Belief and decision metrics
+
+`bayes_ref/belief_metrics.py` implements the regret decomposition of Sun et al. (arXiv 2609.38005, section 3) as pure functions. It does not read prediction files yet.
+
+- A loss matrix gives the loss of each action in each state. The expected loss of an action under a belief is its loss averaged over the states, weighted by the belief.
+- The optimal action has the lowest expected loss under the true posterior. The belief-implied action has the lowest expected loss under the model's stated belief.
+- Total regret is how much worse the model's action is than the optimal action, measured under the true posterior.
+- Belief regret is how much worse the belief-implied action is than the optimal action, again under the true posterior. It is caused only by the stated belief being wrong.
+- Optimization residual is how much worse the model's action is than its own belief-implied action. It can be negative when the action is better than the stated belief would suggest. Total regret = belief regret + optimization residual, exactly.
+- Each regret is divided by the largest loss range over the states, so total and belief regret lie in [0, 1] and the residual in [-1, 1].
+- If several actions are tied under the stated belief, the belief regret averages over them (uniform tie-breaking). This is our convention; the paper does not discuss ties.
+- Records with a missing action or belief are excluded from all three regrets and counted separately (`config.FAILED_RECORD_REGRET_POLICY`, our choice, not the paper's).
+- Also provided: `belief_mse` (mean squared error over states; for two states it equals the paper's Belief_MSE) and `kl_divergence` (KL from the true posterior to the stated belief, in nats, with the stated belief clipped at `config.KL_CLIP_EPS`; not a metric of the paper).
+
+The paper uses two states and nine threshold losses (`threshold_loss(c_fp, c_fn)` with c_fp + c_fn = 10). Its discussion says that the decomposition applies to any finite state and action space; our use for K options is that generalization. Mapping to our tasks: the states are the options, and the true state is the option the user would pick. The true posterior is the exact Bayesian Assistant's predictive probability of each option, the stated belief is the model's stated option probabilities, and the action is the recommended option. With `zero_one_loss(K)`, the expected loss of recommending an option is 1 minus its probability of being the user's choice.
+
 ## Validation
 
 Expected success over 624 users × 100 held-out sets:
