@@ -12,6 +12,8 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
+from matplotlib.legend_handler import HandlerTuple  # noqa: E402
+from matplotlib.lines import Line2D  # noqa: E402
 
 from bayes_ref import config  # noqa: E402
 
@@ -40,31 +42,54 @@ def plot_curves(
     targets: dict[int, float] | None = config.TARGET_ACCURACY,
     ylabel: str = EXPECTED_YLABEL,
     note: str | None = None,
+    paper_points: dict[str, dict[int, float]] | None = None,
 ) -> None:
     """Line plot of curves {name: {"mean": (R,), "se": (R,), optional "n_obs": R ints}} against n_obs.
 
     Error bars are +- 1 se (none where se is NaN). A dashed line marks random choice (1/3). targets
-    {n_obs: accuracy} are drawn as markers only at n_obs present in some curve (None to omit). note is
-    printed under the axes. Saves a PNG to path.
+    {n_obs: accuracy} are drawn as black x only at n_obs present in some curve (None to omit). paper_points
+    {curve name: {n_obs: accuracy}} are drawn as unconnected hollow squares in that curve's color, only at n_obs
+    of that curve; names without a curve are ignored. The x and the squares share one legend entry
+    "paper (approx.)". note is printed under the axes. Saves a PNG to path.
     """
     fig, ax = plt.subplots(figsize=(6.5, 4.5 if note else 4))
     xs = set()
+    colors = {}
     for name, curve in curves.items():
         x = _curve_x(curve)
         xs.update(x.tolist())
-        ax.errorbar(x, curve["mean"], yerr=np.asarray(curve["se"], dtype=np.float64), marker="o", markersize=4,
-                    capsize=3, label=name)
+        bars = ax.errorbar(x, curve["mean"], yerr=np.asarray(curve["se"], dtype=np.float64), marker="o",
+                           markersize=4, capsize=3, label=name)
+        colors[name] = bars.lines[0].get_color()
     _random_line(ax)
+    paper_handles = []
+    squares = False
+    for name, points in (paper_points or {}).items():
+        if name not in colors:
+            continue
+        px = sorted(n for n in points if n in set(_curve_x(curves[name]).tolist()))
+        if px:
+            ax.plot(px, [points[n] for n in px], linestyle="none", marker="s", markersize=8, mfc="none",
+                    mec=colors[name], mew=1.5, zorder=3)
+            squares = True
+    if squares:
+        paper_handles.append(Line2D([], [], linestyle="none", marker="s", markersize=8, mfc="none", mec="gray",
+                                    mew=1.5))
     if targets:
         tx = sorted(n for n in targets if n in xs)
         if tx:
-            ax.plot(tx, [targets[n] for n in tx], "kx", markersize=9, mew=2, linestyle="none", label="paper (approx.)")
+            paper_handles.append(ax.plot(tx, [targets[n] for n in tx], "kx", markersize=9, mew=2, linestyle="none",
+                                         zorder=3)[0])
     ax.set_xticks(sorted(xs))
     ax.set_xlabel("observed interaction rounds")
     ax.set_ylabel(ylabel, fontsize=8 if len(ylabel) > 40 else None)
     ax.set_ylim(0, 1.05)
     ax.grid(alpha=0.3)
-    ax.legend(fontsize=8)
+    handles, labels = ax.get_legend_handles_labels()
+    if paper_handles:
+        handles.append(tuple(paper_handles) if len(paper_handles) > 1 else paper_handles[0])
+        labels.append("paper (approx.)")
+    ax.legend(handles, labels, fontsize=8, handler_map={tuple: HandlerTuple(ndivide=None)})
     if note:
         fig.text(0.5, 0.01, note, ha="center", va="bottom", fontsize=8, wrap=True)
         fig.tight_layout(rect=(0, 0.06, 1, 1))

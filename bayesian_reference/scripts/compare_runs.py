@@ -422,10 +422,13 @@ def main(argv: list[str] | None = None) -> int:
         user_note = args.note.strip() if args.note else ""
         if user_note and not user_note.endswith((".", "!", "?")):
             user_note += "."
+        paper_points = {name: per for name, per in paper["values"].items() if name in res["evals"]} if paper else None
         bars = "Error bars: \u00b11 SE of the mean over users (not comparable to the paper's)."
         if args.plot:
-            note = " ".join(filter(None, [user_note, bars, "x = paper Bayesian Assistant (approx., read from figures)."]))
-            plot_curves(curves, args.plot, targets=targets, ylabel="accuracy on held-out sets", note=note)
+            note = " ".join(filter(None, [user_note, bars,
+                                          "Hollow squares / x = paper values (approx., read from figures)."]))
+            plot_curves(curves, args.plot, targets=targets, ylabel="accuracy on held-out sets", note=note,
+                        paper_points=paper_points)
             print(f"wrote {args.plot}")
         if args.plot_rounds:
             plot_round_comparison(curves, args.plot_rounds, n_obs=shown, note=" ".join(filter(None, [user_note, bars])))
