@@ -81,6 +81,7 @@ Every config key is one of the options below (dashes become underscores, e.g. `t
 | `--thinking`      | Reasoning on (default off)                                                           |
 | `--think-budget`  | Token budget for thinking output (default 4096)                                      |
 | `--think-sampling` | Sampling for the thought, replacing `THINK_SAMPLING` (Qwen3.5 card); a mapping in YAML, a JSON dict as a flag |
+| `--chat-template-kwargs` | Extra chat template variables, e.g. `{"reasoning_effort": "low"}` for Qwen4; a mapping in YAML, a JSON dict as a flag |
 | `--answer-sampling` | Sampling for the flight number after the pre-fill (default greedy, as in the paper); a mapping in YAML, a JSON dict as a flag |
 | `--note`          | Free-text purpose of the run, stored in the manifest                                 |
 | `--max-model-len` | vLLM context length (default 16384), raise if raising thinking budget                |

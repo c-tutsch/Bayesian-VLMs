@@ -158,6 +158,12 @@ p.add_argument(
 )
 p.add_argument("--note", default="", help="free-text purpose of the run, stored in the manifest")
 p.add_argument(
+    "--chat-template-kwargs",
+    type=json.loads,
+    help="JSON dict of extra chat template variables, added to enable_thinking, e.g. "
+    '\'{"reasoning_effort": "low"}\' for Qwen4',
+)
+p.add_argument(
     "--think-close",
     help="text that closes a thought, if auto-detection from the tokenizer is wrong for a model",
 )
@@ -454,7 +460,7 @@ def base_manifest(args, engine):
         "samples_per_prompt": SAMPLES_PER_PROMPT if is_sampled(args) else 1,
         "prefill": PREFILL,
         "system_prompt": None,
-        "chat_template_kwargs": {"enable_thinking": args.thinking},
+        "chat_template_kwargs": {"enable_thinking": args.thinking, **(args.chat_template_kwargs or {})},
         "chat_template_sha256": engine.get("chat_template_sha256"),
         "sampling": {
             **answer_sampling(args),
@@ -551,7 +557,8 @@ def make_generate(args, engine):
     if isinstance(template, str):
         engine["chat_template_sha256"] = hashlib.sha256(template.encode()).hexdigest()
     # No system message: each model's chat template applies its own default (Qwen2.5 inserts one).
-    kw = {"enable_thinking": args.thinking}  # templates without this variable ignore it
+    # templates without a variable ignore it
+    kw = {"enable_thinking": args.thinking, **(args.chat_template_kwargs or {})}
     # Same answer sampling in both modes: greedy by default, as in the paper, and only the flight number after the
     # pre-fill. Every SamplingParams field not set here takes vLLM's default (temperature 1.0, top_p 1, top_k off,
     # no penalties); the model's generation_config.json is NOT applied, because explicit SamplingParams are passed.
