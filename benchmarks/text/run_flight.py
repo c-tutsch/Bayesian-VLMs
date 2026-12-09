@@ -471,7 +471,7 @@ def base_manifest(args, engine):
         "context": args.max_model_len,
         "tensor_parallel_size": args.tp,
         "enable_prefix_caching": True,
-        "mamba_cache_mode": "align",
+        "mamba_cache_mode": engine.get("mamba_cache_mode"),
         "seed": args.seed,
         "n_users": args.n_users or 624,
         "n_sets": args.n_sets or 100,
@@ -534,14 +534,22 @@ def make_generate(args, engine):
 
     from vllm import LLM, SamplingParams
 
+    import dataclasses
+
+    from vllm.engine.arg_utils import EngineArgs
+
     images = args.format != "text"
+    # Prefix caching for hybrid models (Qwen3.5); ignored by plain transformers. Newer vLLM (the nightly that
+    # Qwen4 needs) no longer has the option, so it is passed only where it exists and the manifest says which.
+    mamba = {"mamba_cache_mode": "align"} if "mamba_cache_mode" in {f.name for f in dataclasses.fields(EngineArgs)} else {}
+    engine["mamba_cache_mode"] = mamba.get("mamba_cache_mode")
     llm = LLM(
         args.model,
         enable_prefix_caching=True,
         tensor_parallel_size=args.tp,
         max_model_len=args.max_model_len,
         seed=args.seed,
-        mamba_cache_mode="align",  # prefix caching for hybrid models (Qwen3.5); ignored by plain transformers
+        **mamba,
         **({"trust_remote_code": True} if args.trust_remote_code else {}),
         # Up to 5 history cards + the offer. Same settings as benchmarks/visual/run_flight_ada.py on main.
         **(
