@@ -82,7 +82,7 @@ Every command takes the same `--users`, `--n-obs` and `--sets` flags as `evaluat
 
 ## Belief and decision metrics
 
-`bayes_ref/belief_metrics.py` implements the regret decomposition of Sun et al. (arXiv 2609.38005, section 3) as pure functions. It does not read prediction files yet.
+`bayes_ref/belief_metrics.py` implements the regret decomposition of Sun et al. (arXiv 2609.38005, section 3) as pure functions. Prediction files are evaluated with it as described in [Evaluating beliefs](#evaluating-beliefs).
 
 - A loss matrix gives the loss of each action in each state. The expected loss of an action under a belief is its loss averaged over the states, weighted by the belief.
 - The optimal action has the lowest expected loss under the true posterior. The belief-implied action has the lowest expected loss under the model's stated belief.
@@ -91,10 +91,62 @@ Every command takes the same `--users`, `--n-obs` and `--sets` flags as `evaluat
 - Optimization residual is how much worse the model's action is than its own belief-implied action. It can be negative when the action is better than the stated belief would suggest. Total regret = belief regret + optimization residual, exactly.
 - Each regret is divided by the largest loss range over the states, so total and belief regret lie in [0, 1] and the residual in [-1, 1].
 - If several actions are tied under the stated belief, the belief regret averages over them (uniform tie-breaking). This is our convention; the paper does not discuss ties.
-- Records with a missing action or belief are excluded from all three regrets and counted separately (`config.FAILED_RECORD_REGRET_POLICY`, our choice, not the paper's).
+- Records with a missing action or belief are excluded from all three regrets and counted separately by default (`config.FAILED_RECORD_REGRET_POLICY = "exclude"`). The alternative policy `"chance"` counts them as a uniformly random action with a uniform belief. Both are our choice, not the paper's.
 - Also provided: `belief_mse` (mean squared error over states; for two states it equals the paper's Belief_MSE) and `kl_divergence` (KL from the true posterior to the stated belief, in nats, with the stated belief clipped at `config.KL_CLIP_EPS`; not a metric of the paper).
 
 The paper uses two states and nine threshold losses (`threshold_loss(c_fp, c_fn)` with c_fp + c_fn = 10). Its discussion says that the decomposition applies to any finite state and action space; our use for K options is that generalization. Mapping to our tasks: the states are the options, and the true state is the option the user would pick. The true posterior is the exact Bayesian Assistant's predictive probability of each option, the stated belief is the model's stated option probabilities, and the action is the recommended option. With `zero_one_loss(K)`, the expected loss of recommending an option is 1 minus its probability of being the user's choice.
+
+## Evaluating beliefs
+
+```bash
+python scripts/evaluate_beliefs.py PREDICTIONS.jsonl --users 0-49 --n-obs 1,5 --sets 0-99 --failed-policy exclude --out-json outputs/beliefs.json
+```
+
+The regrets measure how far a model's decisions are from the Bayesian-optimal decisions under p*. They are not accuracy. A model can have zero regret and still miss the user's stored choice, because p* is uncertain.
+
+### File schema
+
+This is the predictions format above with two optional keys:
+
+```json
+{"user": 17, "n_obs": 3, "set": 42, "rec": 0, "belief": [0.7, 0.2, 0.1], "truncated": false}
+```
+
+- `belief`: K probabilities, one per option, in presentation order and indexed like `rec` (`belief[0]` is Flight 1). Use `null` if no belief could be parsed. A missing key counts as `null`.
+- `truncated`: `true` if the model's answer was cut off. It is passed through and counted, and does not change any metric.
+- A record with `rec` null or `belief` null is failed. Files without `belief` keys are still valid and `evaluate_file.py` scores them exactly as before. `evaluate_file.py` does not accept the extra keys, so use `evaluate_beliefs.py` for files that have them. `evaluate_beliefs.py` reports their accuracy too, but every record counts as failed for the regrets.
+- Beliefs are checked with `config.PROB_SUM_ATOL` and `config.RENORMALIZE_SUM_TOL` (both our choice). A belief with |sum − 1| ≤ `PROB_SUM_ATOL` is used as given. A belief with |sum − 1| ≤ `RENORMALIZE_SUM_TOL` = 0.05 is divided by its sum and counted as renormalized. Any other belief is invalid, and the record is failed: a larger deviation, a negative or non-finite entry, or a wrong length. Percentages such as `[70, 20, 10]` are invalid.
+
+**Independent format.** The action and the belief come from two separate queries to the model on the same interaction history: one asks for the recommendation, the other asks for the option probabilities. The runner joins the two answers into one line per `(user, n_obs, set)` case. So `rec` need not be the argmax of `belief`, and the gap between them is what `R_opt` measures.
+
+### What is computed
+
+For a case `(user, n_obs, set)`, `p*[k]` is the probability that the user picks option k of the held-out set, given the first `n_obs` observed rounds:
+
+\[ p^*[k] = \sum_\theta \text{posterior}(\theta) \cdot P(\text{pick } k \mid \theta, \text{set}), \]
+
+where \(P(\text{pick } k \mid \theta, \text{set}) = 1/|\text{best}(\theta)|\) if k is one of the best options under θ, and 0 otherwise. The posterior weights are the Bayesian Assistant's exact integer weights. The numerator of p* is an exact integer (`bayes_ref/flight_beliefs.py`). The posterior is cached per `(user, n_obs)`, and p* is computed only for the cases in the file.
+
+The loss is `zero_one_loss(K)` over the K options. The loss range M is 1, so raw and normalized regrets coincide. With a stated belief \(\hat p\) and the recommended option \(\hat a\):
+
+- \(L(a, p) = 1 - p[a]\). Under p*, the optimal action is \(a^* = \arg\max_k p^*[k]\), and the belief-implied action is \(a_p = \arg\max_k \hat p[k]\), averaged uniformly over ties.
+- \(R_\text{total} = p^*[a^*] - p^*[\hat a]\) is the probability of the user's choice lost by recommending \(\hat a\) instead of the most likely option.
+- \(R_\text{belief} = p^*[a^*] - p^*[a_p]\) is the loss caused by the stated belief putting its maximum on the wrong option.
+- \(R_\text{opt} = p^*[a_p] - p^*[\hat a] = R_\text{total} - R_\text{belief}\) is the loss caused by recommending something other than what the stated belief implies.
+- `belief_mse` is the mean over the K options of \((\hat p[k] - p^*[k])^2\). `kl_divergence` is \(\text{KL}(p^* \| \hat p)\) in nats.
+
+`argmax p*` is not the Bayesian Assistant's recommendation. The assistant maximizes the posterior-mean reward, which is the paper's definition. The two agree on 0 % of cases at n_obs 0 (the assistant ties all options there, while p* is the non-uniform prior predictive) and on 90–96 % at n_obs 1–5. Recommending `argmax p*` has expected accuracy 0.408 / 0.577 / 0.812 at n_obs 0 / 1 / 5, compared with the assistant's 0.333 / 0.569 / 0.808. Under p*, the assistant itself therefore has R_total 0.073 / 0.007 / 0.004, not 0.
+
+### Output
+
+For each `n_obs` the script prints the mean ± SE over users of the normalized R_total, R_belief and R_opt, together with accuracy, `belief_mse` and `kl_divergence`. As in `evaluate.py`, each user's cases are averaged first, then the mean and SE are taken across users, with excluded cases left out. Accuracy is `rec == stored label` with a null `rec` counting 0. It is the same number as the success from `evaluate_file.py`, and it ignores beliefs and the failed policy.
+
+The script always reports these counts:
+
+- `n_failed`, `n_excluded` and `n_renormalized`.
+- Totals for null `rec`, null or missing belief, invalid belief, and truncated records.
+
+With `--failed-policy exclude` (the default), failed records are left out of the regrets and belief errors, so `n_excluded = n_failed`. With `chance`, each failed record counts as a uniformly random recommendation with a uniform belief. Its regrets are the expectation over the random recommendation, so `n_excluded = 0`. The library in `bayes_ref/belief_eval.py` takes arrays (p* of shape (N, K), beliefs, actions, a loss matrix) and assumes nothing about the flight task or K = 3.
 
 ## Validation
 

@@ -13,7 +13,7 @@ config.BELIEF_TIE_ATOL), L(a_p, p_star) is the uniform average of L(a, p_star) o
 expected loss under uniform tie-breaking. Ties in a_star do not matter, since every tied a_star has the same loss.
 
 Failed records (null action or null belief) are handled only by regret_decomposition_batch, according to
-config.FAILED_RECORD_REGRET_POLICY (our choice, not the paper's).
+config.FAILED_RECORD_REGRET_POLICY ("exclude" or "chance"; our choice, not the paper's).
 """
 
 from typing import Optional, Sequence
@@ -144,9 +144,11 @@ def regret_decomposition_batch(
 
     p_star (N, |S|); p_hat: N beliefs of shape (|S|,) or None; actions: N action indices or None.
     A case with a None belief or a None action is a failed record. With policy "exclude" it is left out of all
-    regrets (its entries are NaN). Any other invalid input raises ValueError.
-    Returns a dict with arrays of shape (N,) for r_total, r_belief, r_opt and their *_norm versions, a bool array
-    "included" (N,), and the ints n_included, n_excluded.
+    regrets (its entries are NaN). With policy "chance" it is kept as a uniform belief over the states and a
+    uniformly random action: its regrets are the average of regret_decomposition over all |A| actions.
+    Any other invalid input raises ValueError.
+    Returns a dict with arrays of shape (N,) for r_total, r_belief, r_opt and their *_norm versions, bool arrays
+    "included" and "failed" (N,), and the ints n_included, n_excluded, n_failed.
     """
     if policy not in config.FAILED_RECORD_REGRET_POLICIES:
         raise ValueError(f"policy must be one of {config.FAILED_RECORD_REGRET_POLICIES}, got {policy!r}")
@@ -160,20 +162,42 @@ def regret_decomposition_batch(
 
     out = {k: np.full(n, np.nan) for k in _BATCH_KEYS}
     included = np.zeros(n, dtype=bool)
+    failed = np.zeros(n, dtype=bool)
     for i in range(n):
         if p_hat[i] is None or actions[i] is None:
-            continue
-        try:
-            res = regret_decomposition(loss, p_star[i], p_hat[i], actions[i])
-        except ValueError as e:
-            raise ValueError(f"case {i}: {e}") from e
+            failed[i] = True
+            if policy == "exclude":
+                continue
+            try:
+                res = _chance_decomposition(loss, p_star[i])
+            except ValueError as e:
+                raise ValueError(f"case {i}: {e}") from e
+        else:
+            try:
+                res = regret_decomposition(loss, p_star[i], p_hat[i], actions[i])
+            except ValueError as e:
+                raise ValueError(f"case {i}: {e}") from e
         for k in _BATCH_KEYS:
             out[k][i] = res[k]
         included[i] = True
     out["included"] = included
+    out["failed"] = failed
     out["n_included"] = int(included.sum())
     out["n_excluded"] = int(n - included.sum())
+    out["n_failed"] = int(failed.sum())
     return out
+
+
+def _chance_decomposition(loss: np.ndarray, p_star: np.ndarray) -> dict:
+    """Regrets of a uniform belief and a uniformly random action, in expectation over the action. loss (|A|, |S|)."""
+    n_actions, n_states = loss.shape
+    uniform = np.full(n_states, 1.0 / n_states)
+    res = {k: 0.0 for k in _BATCH_KEYS}
+    for a in range(n_actions):
+        single = regret_decomposition(loss, p_star, uniform, a)
+        for k in _BATCH_KEYS:
+            res[k] += single[k] / n_actions
+    return res
 
 
 def zero_one_loss(k: int) -> np.ndarray:

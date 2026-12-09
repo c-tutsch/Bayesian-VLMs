@@ -103,5 +103,14 @@ KL_CLIP_EPS = 1e-6
 # Records with a null action or a null (unusable) belief: "exclude" drops them from all three regrets, so the
 # decomposition holds on the same cases, and they are counted separately. This is our choice, not the paper's;
 # the paper does not say how failed answers enter the regrets.
+# "chance" (chosen by us) keeps them as a uniformly random action with a uniform belief over the states. The random
+# action enters as the expectation over the uniform action (the regrets averaged over all actions), not as a sample,
+# so no rng is needed and the decomposition still holds exactly.
 FAILED_RECORD_REGRET_POLICY = "exclude"
-FAILED_RECORD_REGRET_POLICIES = ("exclude",)
+FAILED_RECORD_REGRET_POLICIES = ("exclude", "chance")
+
+# bayes_ref/belief_eval.py: stated beliefs read from prediction files. Chosen by us, not from the paper.
+# A belief with PROB_SUM_ATOL < |sum - 1| <= RENORMALIZE_SUM_TOL is divided by its sum and counted as renormalized.
+# A larger deviation, a negative or non-finite entry or a wrong length makes the belief invalid and the record failed.
+# Percentages (entries summing to 100) are invalid; they are not rescaled.
+RENORMALIZE_SUM_TOL = 0.05
