@@ -128,6 +128,11 @@ p.add_argument(
     default=str(Path(__file__).resolve().parents[2] / "data/generated"),
     help="folder holding <format>/manifest.jsonl and the PNGs (from generate_*_cards.py in the repository root)",
 )
+p.add_argument(
+    "--trust-remote-code",
+    action="store_true",
+    help="let vLLM run code from the model repository, for models that require it (Qwen4)",
+)
 p.add_argument("--thinking", action=argparse.BooleanOptionalAction, default=False)
 p.add_argument(
     "--think-budget",
@@ -439,6 +444,7 @@ def base_manifest(args, engine):
             None if args.format == "text" else sha256(Path(args.cards) / args.format / "manifest.jsonl")
         ),
         "revision": engine.get("revision"),
+        "trust_remote_code": args.trust_remote_code,
         "dtype": engine.get("dtype"),
         "thinking": args.thinking,
         "think_budget": args.think_budget if args.thinking else None,
@@ -530,6 +536,7 @@ def make_generate(args, engine):
         max_model_len=args.max_model_len,
         seed=args.seed,
         mamba_cache_mode="align",  # prefix caching for hybrid models (Qwen3.5); ignored by plain transformers
+        **({"trust_remote_code": True} if args.trust_remote_code else {}),
         # Up to 5 history cards + the offer. Same settings as benchmarks/visual/run_flight_ada.py on main.
         **(
             {"allowed_local_media_path": str(Path(args.cards).resolve()), "limit_mm_per_prompt": {"image": 6, "video": 0}}

@@ -15,7 +15,7 @@
 # slurm.out (committed) and slurm.err (progress bars, gitignored).
 set -euo pipefail
 source "$HOME/miniconda3/etc/profile.d/conda.sh"
-conda activate bayes-bench
+conda activate "${BENCH_ENV:-bayes-bench}"  # BENCH_ENV=<env> python launch.py ... for a model that needs another vLLM
 cd "$SLURM_SUBMIT_DIR"
 
 export RUN_DIR_FILE="slurm_logs/${SLURM_JOB_ID}.run_dir"  # run_flight.py writes its run folder here

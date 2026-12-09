@@ -59,6 +59,7 @@ New model or setting: copy the closest config, change it, give it a name that sa
 | `qwen3.8-27b-cardsampling.yaml` | the same with the model card's non-thinking sampling for the answer |
 | `qwen3.8-27b-think-budgettest.yaml` | thinking token budget test: 32k budget, 30 × 10 subset, n_obs 0 and 5 |
 | `gemma4-26b-moe.yaml`, `gemma4-26b-moe-think-budgettest.yaml` | second model family, same two steps |
+| `qwen4-35b-moe.yaml` | Qwen4-35B-A3B without thinking, full benchmark, greedy answer; needs vLLM >= 0.36 in its own env (see the config's comments) |
 
 Sampling fields that a config leaves out take vLLM's defaults (temperature 1.0, top_p 1.0, top_k off, min_p 0, no presence or repetition penalty). The model's `generation_config.json` is not applied, because the script always passes explicit sampling parameters, so write every model-card value into the config.
 
@@ -84,6 +85,7 @@ Every config key is one of the options below (dashes become underscores, e.g. `t
 | `--note`          | Free-text purpose of the run, stored in the manifest                                 |
 | `--max-model-len` | vLLM context length (default 16384), raise if raising thinking budget                |
 | `--tp`            | Tensor-parallel GPUs, e.g. `--tp 2` with `sbatch --gres=gpu:2`                       |
+| `--trust-remote-code` | Let vLLM run code from the model repository, for models that require it (Qwen4)  |
 | `--dry-run`       | Fake model, no GPU: checks only the pipeline and output format                       |
 
 ### Image formats
