@@ -18,6 +18,10 @@ source "$HOME/miniconda3/etc/profile.d/conda.sh"
 conda activate "${BENCH_ENV:-bayes-bench}"  # BENCH_ENV=<env> python launch.py ... for a model that needs another vLLM
 cd "$SLURM_SUBMIT_DIR"
 
+# Triton compiles GPU kernels at startup. With the default cache in the shared home directory, the two
+# tensor-parallel workers race on the same files (FileNotFoundError ...cubin), so each job gets a node-local cache.
+export TRITON_CACHE_DIR="/tmp/triton-${USER}-${SLURM_JOB_ID}"
+
 export RUN_DIR_FILE="slurm_logs/${SLURM_JOB_ID}.run_dir"  # run_flight.py writes its run folder here
 copy_logs() {
   [ -s "$RUN_DIR_FILE" ] || return 0
@@ -26,7 +30,7 @@ copy_logs() {
   cp slurm_logs/"${SLURM_JOB_ID}"-*.out "$dir/slurm.out" 2>/dev/null || true
   cp slurm_logs/"${SLURM_JOB_ID}"-*.err "$dir/slurm.err" 2>/dev/null || true
 }
-trap copy_logs EXIT
-trap 'copy_logs; exit 143' TERM  # SLURM time limit / scancel
+trap 'copy_logs; rm -rf "$TRITON_CACHE_DIR"' EXIT
+trap 'exit 143' TERM  # SLURM time limit / scancel
 
 python run_flight.py "$@"
