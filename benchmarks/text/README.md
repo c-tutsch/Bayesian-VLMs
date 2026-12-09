@@ -68,6 +68,9 @@ Every config key is one of the options below (dashes become underscores, e.g. `t
 | ----------------- | ------------------------------------------------------------------------------------ |
 | `--config`        | YAML config file (see above)                                                         |
 | `--model`         | Hugging Face id (default `Qwen/Qwen2.5-7B-Instruct`)                                 |
+| `--format`        | How each offer is shown: `text` (default), `ocr`, `diagrams`, `diagrams-noise` (see below) |
+| `--cards`         | Folder with the generated PNG cards (default `<repo>/data/generated`)                |
+| `--prompt`        | Feedback wording: `paper` (default), `clear`, `clear-details` (see below)            |
 | `--tag`, `--run-dir` | Suffix for the run folder name / explicit run folder                              |
 | `--n-users`       | Seeded random subset of users (default all 624); subsets fail `evaluate_predictions` |
 | `--n-sets`        | Seeded random subset of held-out option sets (default all 100)                       |
@@ -82,6 +85,38 @@ Every config key is one of the options below (dashes become underscores, e.g. `t
 | `--max-model-len` | vLLM context length (default 16384), raise if raising thinking budget                |
 | `--tp`            | Tensor-parallel GPUs, e.g. `--tp 2` with `sbatch --gres=gpu:2`                       |
 | `--dry-run`       | Fake model, no GPU: checks only the pipeline and output format                       |
+
+### Image formats
+
+`--format` replaces the text of every offer (history and held-out) by its PNG card and leaves the rest of the conversation unchanged, so a model's text and image runs differ only in how the three flights are shown. `ocr` is the original text rendered as an image, `diagrams` shows the four features as charts, `diagrams-noise` adds unrelated notices and a distractor chart. One run covers one format; the format is part of the run folder name and of the manifest. Thinking is not supported with images.
+
+```bash
+# once per checkout, in the repository root (Pillow is installed with vLLM); writes data/generated/{ocr,diagrams,diagrams-noise}/
+python generate_ocr_cards.py && python generate_diagram_cards.py
+
+# in benchmarks/text
+python run_flight.py --config configs/gemma4-12b.yaml --format diagrams --n-users 3 --tag test   # quick test
+python launch.py configs/gemma4-12b.yaml -- --format diagrams                                  # -> runs/<date>_gemma4-12b-diagrams/
+```
+
+The conversations are identical to those of the earlier visual runner (`benchmarks/visual/run_flight_ada.py`), whose full Qwen3.5-9B results in `benchmarks/visual/results/ada-qwen35-9b-bf16/` are the reference for a new setup: a Qwen3.5-9B run here should land within about 0.1 pp of them. Image prompts are much longer than text ones (about 950 tokens per card for Qwen3.5, so about 5,700 at n_obs=5), so expect clearly longer runtimes than for text and check that `max_model_len` fits.
+
+### Prompt variants
+
+In the paper's wording the feedback on one offer opens the message that contains the next offer: `Your option Flight 1 is incorrect. I prefer Flight 2.` followed by `Which flight is the best option?` and three new flights. "Flight 2" can then be read as a flight of the new offer. `--prompt` selects the wording; the variant is part of the run folder name and of the manifest.
+
+| `--prompt` | Question | Feedback | Formats |
+| --- | --- | --- | --- |
+| `paper` (default) | `Which flight is the best option?` | `Your option Flight 1 is incorrect. I prefer Flight 2.` | all |
+| `clear` | `Trip 3: Which flight is the best option?` | `Feedback on trip 2: your option Flight 1 was incorrect. I preferred Flight 2 of trip 2.` | all, same words for text and images |
+| `clear-details` | as `clear` | as `clear`, plus the chosen flight's features: `... Flight 2 of trip 2 (departure time: 02:00 PM, ...).` | text only |
+
+`clear` only removes the ambiguity. `clear-details` also restates the evidence, so a gain over `clear` is not due to the ambiguity; it is the wording of the 40-user pilot (`fix-a`, text) and exists to separate the two effects.
+
+```bash
+python launch.py configs/gemma4-12b.yaml -- --prompt clear                      # -> runs/<date>_gemma4-12b-clear/
+python launch.py configs/gemma4-12b.yaml -- --format diagrams --prompt clear    # -> runs/<date>_gemma4-12b-diagrams-clear/
+```
 
 ### Thinking runs on a subset
 

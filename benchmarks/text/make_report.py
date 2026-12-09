@@ -43,8 +43,13 @@ def load_runs():
             continue
         m["dir"] = p.parent
         m["stats"] = json.load(open(p.parent / "stats.json"))
-        m["label"] = m["model"].split("/")[-1] + (" thinking" if m["thinking"] else "")
-        m["subset"] = "users" in m["stats"]
+        m["format"] = m.get("format") or "text"  # runs from before --format existed are text runs
+        m["prompt"] = m.get("prompt") or "paper"  # likewise for --prompt
+        m["variant"] = ", ".join(v for v, default in ((m["format"], "text"), (m["prompt"], "paper")) if v != default)
+        m["label"] = (m["model"].split("/")[-1] + (" thinking" if m["thinking"] else "")
+                      + (f" [{m['variant']}]" if m["variant"] else ""))
+        # the runner always stores the user and set ids, so a subset is one with fewer than all of them
+        m["subset"] = len(m["stats"].get("users", range(U))) < U or len(m["stats"].get("sets", range(S))) < S
         runs.append(m)
     return runs
 
@@ -119,7 +124,7 @@ def accuracy_figure(runs, colors, ref):
         ks = sorted(int(k) for k in st["eval"])
         ys = [100 * st["eval"][str(k)]["accuracy"] for k in ks]
         name = r["model"].split("/")[-1].removesuffix("-Instruct")
-        tag = "ours" + (", thinking" if r["thinking"] else "") + (
+        tag = "ours" + (f", {r['variant']}" if r["variant"] else "") + (", thinking" if r["thinking"] else "") + (
             f", {len(st['users'])}×{len(st['sets'])} subset" if r["subset"] else "")
         # a subset run measured only some rounds: dotted, so the line doesn't look like measured points
         ls = ":" if r["subset"] else "-"
@@ -333,7 +338,7 @@ def main():
     full_c = {}
     for r in runs:
         p = predictions_path(r["dir"])
-        if p and not r["subset"] and not r["thinking"]:
+        if p and not r["subset"] and not r["thinking"] and not r["variant"]:
             full_c[r["model"].split("/")[-1]] = correct_matrix(p)
 
     ref = json.load(open("references/flight.json"))

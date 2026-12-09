@@ -48,11 +48,14 @@ for p in sorted(Path("runs").glob("*/manifest.json")):
     if m["status"] not in ("complete", "partial") or m.get("dry_run"):
         continue
     s = json.load(open(p.parent / "stats.json"))
-    s["name"] = s["model"].split("/")[-1] + (" thinking" if s["thinking"] else "")
+    # runs from before --format / --prompt existed are text runs with the paper prompt
+    variant = ", ".join(v for v, default in ((s.get("format"), "text"), (s.get("prompt"), "paper")) if v and v != default)
+    s["name"] = s["model"].split("/")[-1] + (" thinking" if s["thinking"] else "") + (f" [{variant}]" if variant else "")
     s["path"] = p.parent
     runs.append(s)
-full_runs = [r for r in runs if "users" not in r]
-sub_runs = [r for r in runs if "users" in r]
+# the runner always stores the user and set ids, so a subset is one with fewer than all of them
+sub_runs = [r for r in runs if len(r.get("users", range(U))) < U or len(r.get("sets", range(S))) < S]
+full_runs = [r for r in runs if r not in sub_runs]
 full_c = {r["name"]: correct_matrix(r["path"]) for r in full_runs}
 
 

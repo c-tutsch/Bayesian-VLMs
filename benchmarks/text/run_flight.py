@@ -13,6 +13,16 @@ The rate of thoughts cut off by the budget is reported in the stats as think_tru
 Thinking samples with the Qwen3.5 recommended settings (THINK_SAMPLING) and a fixed seed per request,
 because greedy thinking tends to loop until the budget runs out. --think-greedy switches back to greedy.
 
+--format shows each offer as a PNG card instead of text (ocr, diagrams, diagrams-noise); everything else, including the
+wording around the offer, is unchanged. The cards come from generate_ocr_cards.py / generate_diagram_cards.py in the
+repository root (--cards, default <repo>/data/generated). One run covers one format. Not available with --thinking.
+
+--prompt changes the feedback wording. In the paper's wording ("I prefer Flight 2.") the feedback opens the message
+with the next offer, so "Flight 2" can be read as a flight of the new offer. clear numbers the offers ("Trip 3: Which
+flight ...") and names the offer in the feedback ("I preferred Flight 2 of trip 2."); it is the same for text and
+images. clear-details also repeats the chosen flight's features in the feedback (text only), which adds information
+beyond removing the ambiguity.
+
 A run can cover a seeded random subset of users and option sets (--n-users, --n-sets) and score only some n_obs
 (--eval-n-obs); see plot_sampling.py for how large a subset must be. Output ids always refer to the full dataset.
 
@@ -37,6 +47,7 @@ The old --out X.jsonl still works and writes X.jsonl, X.raw.jsonl.gz, X.stats.js
   python run_flight.py --model Qwen/Qwen3.5-9B --thinking --tag subset   # -> runs/2026-12-02_qwen3.5-9b-think-subset/
   python run_flight.py --n-users 3 --tag test   # quick test on an interactive GPU node (runs/*-test/ is gitignored)
   python run_flight.py --dry-run                # fake model, no GPU/vLLM: checks the pipeline (runs/*-dry/ is gitignored)
+  python launch.py configs/gemma4-12b.yaml -- --format diagrams          # -> runs/<date>_gemma4-12b-diagrams/
 """
 
 import argparse
@@ -82,6 +93,11 @@ THINK_SAMPLING = {
 }
 # Appended before the close when the budget runs out (budget forcing as described in the Qwen3 model cards).
 NUDGE = "\n\nConsidering the limited time, I have to give the solution based on the thinking directly now."
+FORMATS = ("text", "ocr", "diagrams", "diagrams-noise")
+PROMPTS = ("paper", "clear", "clear-details")
+# ponytail: image prompts go to vLLM this many at a time, the batch size the visual runner used on Ada (64 GB RAM),
+# because llm.chat prepares every prompt of a call before generating. Raise it if the GPU sits idle.
+IMAGE_CHUNK = 32
 
 p = argparse.ArgumentParser()
 p.add_argument("--config", help="YAML file with any of the options below (dashes as underscores); flags override it")
@@ -94,6 +110,24 @@ p.add_argument("--tag", help="suffix for the default run folder name, e.g. subse
 p.add_argument("--out", help="legacy: X.jsonl, writes X.* files instead of a run folder")
 p.add_argument("--interaction", default="data/eval/interaction/flight.jsonl")
 p.add_argument("--heldout", default="data/eval/heldout/flight.json")
+p.add_argument(
+    "--format",
+    choices=FORMATS,
+    default="text",
+    help="how each offer is shown: as text (the paper) or as its PNG card",
+)
+p.add_argument(
+    "--prompt",
+    choices=PROMPTS,
+    default="paper",
+    help="feedback wording: paper (Table H3), clear (questions and feedback name the trip), "
+    "clear-details (clear + the chosen flight's features repeated in the feedback; text only)",
+)
+p.add_argument(
+    "--cards",
+    default=str(Path(__file__).resolve().parents[2] / "data/generated"),
+    help="folder holding <format>/manifest.jsonl and the PNGs (from generate_*_cards.py in the repository root)",
+)
 p.add_argument("--thinking", action=argparse.BooleanOptionalAction, default=False)
 p.add_argument(
     "--think-budget",
@@ -157,8 +191,58 @@ p.add_argument(
 p.add_argument("--dry-run", action="store_true")
 
 
-def question(options):
-    return "Which flight is the best option?\n\n" + "\n".join(options)
+QUESTION = "Which flight is the best option?\n\n"
+
+
+def user_message(pre, options, card=None, trip=None):
+    """The next user turn: the offer as text, or as its PNG card with the same words around it.
+    trip (clear prompts only) numbers the question, so later feedback can say which offer it is about."""
+    head = pre + (f"Trip {trip}: " if trip else "") + QUESTION
+    if card is None:
+        return {"role": "user", "content": head + "\n".join(options)}
+    return {
+        "role": "user",
+        "content": [
+            {"type": "text", "text": head},
+            {"type": "image_url", "image_url": {"url": card.as_uri()}},
+        ],
+    }
+
+
+def feedback(rec, choice, trip=None, details=None):
+    """The user's reaction to the model's answer rec (None: unparseable), given the flight they chose themselves.
+    Without trip: the paper's wording, where "Flight 2" does not say which offer is meant once a new offer follows.
+    With trip: names the offer; details additionally repeats the chosen flight's features."""
+    if trip is None:
+        if rec is None:  # no answer to grade, so only the user's choice is revealed (not in the paper)
+            return f"I prefer Flight {choice + 1}."
+        if rec == choice:
+            return f"Your option Flight {rec + 1} is correct."
+        return f"Your option Flight {rec + 1} is incorrect. I prefer Flight {choice + 1}."
+    preferred = f"I preferred Flight {choice + 1} of trip {trip}" + (f" ({details})." if details else ".")
+    if rec is None:
+        return f"Feedback on trip {trip}: {preferred}"
+    verdict = "correct" if rec == choice else "incorrect"
+    return f"Feedback on trip {trip}: your option Flight {rec + 1} was {verdict}. {preferred}"
+
+
+def load_cards(directory):
+    """card(relative_path, options) -> PNG path, after checking that the card shows exactly these options."""
+    directory = Path(directory).resolve()
+    if not (directory / "manifest.jsonl").is_file():
+        raise SystemExit(
+            f"no cards in {directory}; run generate_ocr_cards.py and generate_diagram_cards.py in the repository "
+            "root, or point --cards at the folder that holds them"
+        )
+    manifest = {r["path"]: r["options"] for r in map(json.loads, open(directory / "manifest.jsonl"))}
+
+    def card(rel, options):
+        path = directory / rel
+        if manifest.get(rel) != options or not path.is_file():
+            raise SystemExit(f"missing or mismatched card {path}; regenerate the cards")
+        return path
+
+    return card
 
 
 def visible(text):
@@ -179,6 +263,16 @@ def parse(text):
     return int(found.pop()) - 1 if len(found) == 1 else None
 
 
+assert user_message("Hi.\n\n", ["Flight 1: a"])["content"] == "Hi.\n\nWhich flight is the best option?\n\nFlight 1: a"
+assert user_message("Hi.\n\n", ["Flight 1: a"], Path("/c/x.png"))["content"] == [
+    {"type": "text", "text": "Hi.\n\nWhich flight is the best option?\n\n"},
+    {"type": "image_url", "image_url": {"url": "file:///c/x.png"}},
+]
+assert user_message("Hi.\n\n", ["Flight 1: a"], trip=3)["content"] == "Hi.\n\nTrip 3: Which flight is the best option?\n\nFlight 1: a"
+assert feedback(0, 1) == "Your option Flight 1 is incorrect. I prefer Flight 2."
+assert feedback(1, 1) == "Your option Flight 2 is correct."
+assert feedback(0, 1, trip=2) == "Feedback on trip 2: your option Flight 1 was incorrect. I preferred Flight 2 of trip 2."
+assert feedback(None, 1, trip=2, details="price: $370") == "Feedback on trip 2: I preferred Flight 2 of trip 2 (price: $370)."
 assert parse("The best option is Flight 3.") == 2
 assert parse("The best option is **Flight 2**, because Flight 1 is too long.") == 1
 assert parse("Flight 1 is the best choice for you.") == 0
@@ -250,11 +344,13 @@ def output_paths(args):
         if args.run_dir:
             d = Path(args.run_dir)
         else:
+            fmt = None if args.format == "text" else args.format
+            prompt = None if args.prompt == "paper" else args.prompt
             if args.config:  # the config name already says model and mode
-                short, tags = Path(args.config).stem, [args.tag, "dry" if args.dry_run else None]
+                short, tags = Path(args.config).stem, [fmt, prompt, args.tag, "dry" if args.dry_run else None]
             else:
                 short = args.model.split("/")[-1].lower().removesuffix("-instruct")
-                tags = ["think" if args.thinking else None, args.tag, "dry" if args.dry_run else None]
+                tags = ["think" if args.thinking else None, fmt, prompt, args.tag, "dry" if args.dry_run else None]
             name = "_".join([datetime.date.today().isoformat(), "-".join([short] + [t for t in tags if t])])
             d, i = Path("runs") / name, 2
             while d.exists():  # never overwrite an earlier run
@@ -337,6 +433,11 @@ def base_manifest(args, engine):
             else None
         ),
         "model": args.model,
+        "format": args.format,
+        "prompt": args.prompt,
+        "cards_manifest_sha256": (
+            None if args.format == "text" else sha256(Path(args.cards) / args.format / "manifest.jsonl")
+        ),
         "revision": engine.get("revision"),
         "dtype": engine.get("dtype"),
         "thinking": args.thinking,
@@ -421,6 +522,7 @@ def make_generate(args, engine):
 
     from vllm import LLM, SamplingParams
 
+    images = args.format != "text"
     llm = LLM(
         args.model,
         enable_prefix_caching=True,
@@ -428,6 +530,12 @@ def make_generate(args, engine):
         max_model_len=args.max_model_len,
         seed=args.seed,
         mamba_cache_mode="align",  # prefix caching for hybrid models (Qwen3.5); ignored by plain transformers
+        # Up to 5 history cards + the offer. Same settings as benchmarks/visual/run_flight_ada.py on main.
+        **(
+            {"allowed_local_media_path": str(Path(args.cards).resolve()), "limit_mm_per_prompt": {"image": 6, "video": 0}}
+            if images
+            else {}
+        ),
     )
     cfg = llm.llm_engine.model_config
     engine["revision"] = resolve_revision(args.model, cfg)
@@ -449,17 +557,25 @@ def make_generate(args, engine):
         return [SamplingParams(**answer_kw, seed=args.seed + 10_000_000 + i) for i in range(n)]
 
     if not args.thinking:
-        return lambda convs: [
-            (PREFILL + o.outputs[0].text, False, None)
-            for o in llm.chat(
-                [c + [{"role": "assistant", "content": PREFILL}] for c in convs],
-                answer_sps(len(convs)),
-                add_generation_prompt=False,
-                continue_final_message=True,
-                chat_template_kwargs=kw,
-                use_tqdm=True,
-            )
-        ]
+
+        def chat(convs):
+            sps = answer_sps(len(convs))  # seeds are numbered over the whole call, not per chunk
+            step = IMAGE_CHUNK if images else max(len(convs), 1)
+            outs = []
+            for i in range(0, len(convs), step):
+                outs += llm.chat(
+                    [c + [{"role": "assistant", "content": PREFILL}] for c in convs[i : i + step]],
+                    sps[i : i + step] if isinstance(sps, list) else sps,
+                    add_generation_prompt=False,
+                    continue_final_message=True,
+                    chat_template_kwargs=kw,
+                    use_tqdm=not images,  # one bar per chunk would flood the log
+                )
+                if images and i // step % 100 == 0:
+                    print(f"  {min(i + step, len(convs))}/{len(convs)} prompts", flush=True)
+            return [(PREFILL + o.outputs[0].text, False, None) for o in outs]
+
+        return chat
 
     # Thinking: work on raw token ids, so the script controls exactly how the thought is closed. Going through
     # llm.chat with a pre-filled assistant message would let the chat template rewrite or drop the thought.
@@ -570,6 +686,11 @@ def main():
     args = parse_args()
     if args.out and (args.run_dir or args.tag):
         p.error("--out (legacy) can't be combined with --run-dir/--tag")
+    if args.thinking and args.format != "text":
+        p.error("--thinking works on token ids and can't carry images; use --format text")
+    if args.prompt == "clear-details" and args.format != "text":
+        p.error("--prompt clear-details would describe the chosen flight in words; use --prompt clear with images")
+    card = None if args.format == "text" else load_cards(Path(args.cards) / args.format)
     engine = {}
     generate = make_generate(args, engine)
 
@@ -614,6 +735,8 @@ def main():
     )  # text that starts the next user message (intro or last feedback)
     stats = {
         "model": args.model,
+        "format": args.format,
+        "prompt": args.prompt,
         "thinking": args.thinking,
         "think_budget": args.think_budget if args.thinking else None,
         "think_greedy": args.think_greedy if args.thinking else None,
@@ -648,12 +771,14 @@ def main():
 
     with open(out, "w") as f, open(paths["raw"], "w") as fraw:
         for k in range(last + 1):
+            # After k rounds the next offer, held-out or interaction, is the user's trip k+1.
+            trip = None if args.prompt == "paper" else k + 1
             if k in args.eval_n_obs:
                 # Eval branches after k rounds: same prefix for all sets of a user, so vLLM prefix caching reuses it.
                 convs = [
-                    h + [{"role": "user", "content": pre + question(s)}]
+                    h + [user_message(pre, s, card and card(f"heldout/set-{sid:03d}.png", s), trip)]
                     for h, pre in zip(hist, pending)
-                    for s in sets
+                    for s, sid in zip(sets, set_ids)
                 ]
                 fails = correct = cuts = 0
                 lens = []
@@ -705,12 +830,14 @@ def main():
             convs = [
                 h
                 + [
-                    {
-                        "role": "user",
-                        "content": pre + question(r["rounds"][k]["options"]),
-                    }
+                    user_message(
+                        pre,
+                        r["rounds"][k]["options"],
+                        card and card(f"interaction/user-{uid:03d}/round-{k}.png", r["rounds"][k]["options"]),
+                        trip,
+                    )
                 ]
-                for h, pre, r in zip(hist, pending, rows)
+                for h, pre, r, uid in zip(hist, pending, rows, user_ids)
             ]
             fails = cuts = 0
             lens = []
@@ -737,16 +864,11 @@ def main():
                 )
                 # Visible answer only, thinking stripped: "The best option is Flight N." in both modes.
                 hist[u] = conv + [{"role": "assistant", "content": ans}]
-                if (
-                    rec is None
-                ):  # no answer to grade, so only the user's choice is revealed (not in the paper)
-                    fails += 1
-                    fb = f"I prefer Flight {choice + 1}."
-                elif rec == choice:
-                    fb = f"Your option Flight {rec + 1} is correct."
-                else:
-                    fb = f"Your option Flight {rec + 1} is incorrect. I prefer Flight {choice + 1}."
-                pending[u] = fb + "\n\n"
+                fails += rec is None
+                details = (
+                    r["rounds"][k]["options"][choice].split(": ", 1)[1] if args.prompt == "clear-details" else None
+                )
+                pending[u] = feedback(rec, choice, trip, details) + "\n\n"
             stats["interaction"][k + 1] = {
                 "parse_fail": fails / len(rows),
                 "think_truncated": cuts / len(rows),
