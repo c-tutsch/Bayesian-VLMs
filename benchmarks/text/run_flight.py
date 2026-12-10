@@ -132,7 +132,7 @@ p.add_argument(
     "--prefill-ids",
     action="store_true",
     help="append the answer pre-fill as tokens instead of asking vLLM to continue an assistant message, for "
-    "models whose chat encoder does not support that (Qwen4); text format only, no effect with --thinking",
+    "models whose chat encoder does not support that (Qwen4); no effect with --thinking",
 )
 p.add_argument(
     "--trust-remote-code",
@@ -588,16 +588,45 @@ def make_generate(args, engine):
     if not args.thinking and args.prefill_ids:
         # For models whose chat encoder refuses to continue a pre-filled assistant message (Qwen4): render the
         # conversation up to the assistant turn, append the pre-fill as tokens and generate from there. Same
-        # tokenizer calls as the thinking path below. Text only: images need vLLM's own chat preprocessing.
+        # tokenizer calls as the thinking path below. For image formats the cards are handed to vLLM next to the
+        # tokens, the way its own Qwen4 chat renderer does (vllm/renderers/qwen4.py); vLLM rejects a prompt whose
+        # image placeholders don't match the images, so a wrong layout fails loudly instead of scoring nonsense.
+        from urllib.parse import unquote, urlparse
+
         tok = llm.get_tokenizer()
 
+        def to_prompt(conv):
+            cards, messages = [], []
+            for m in conv:
+                if isinstance(m["content"], list):
+                    parts = []
+                    for part in m["content"]:
+                        if part["type"] == "image_url":
+                            from PIL import Image
+
+                            cards.append(Image.open(unquote(urlparse(part["image_url"]["url"]).path)).convert("RGB"))
+                            part = {"type": "image"}
+                        parts.append(part)
+                    m = {**m, "content": parts}
+                messages.append(m)
+            text = tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True, **kw) + PREFILL
+            prompt = {"prompt_token_ids": tok.encode(text, add_special_tokens=False)}
+            if cards:
+                prompt["multi_modal_data"] = {"image": cards}
+            return prompt
+
         def prefilled(convs):
-            prompts = [
-                tok.encode(tok.apply_chat_template(c, tokenize=False, add_generation_prompt=True, **kw) + PREFILL,
-                           add_special_tokens=False)
-                for c in convs
-            ]
-            outs = llm.generate([{"prompt_token_ids": x} for x in prompts], answer_sps(len(convs)), use_tqdm=True)
+            sps = answer_sps(len(convs))  # seeds are numbered over the whole call, not per chunk
+            step = IMAGE_CHUNK if images else max(len(convs), 1)
+            outs = []
+            for i in range(0, len(convs), step):
+                outs += llm.generate(
+                    [to_prompt(c) for c in convs[i : i + step]],
+                    sps[i : i + step] if isinstance(sps, list) else sps,
+                    use_tqdm=not images,
+                )
+                if images and i // step % 100 == 0:
+                    print(f"  {min(i + step, len(convs))}/{len(convs)} prompts", flush=True)
             return [(PREFILL + o.outputs[0].text, False, None) for o in outs]
 
         return prefilled
@@ -736,8 +765,6 @@ def main():
         p.error("--thinking works on token ids and can't carry images; use --format text")
     if args.prompt == "clear-details" and args.format != "text":
         p.error("--prompt clear-details would describe the chosen flight in words; use --prompt clear with images")
-    if args.prefill_ids and args.format != "text" and not args.dry_run:
-        p.error("--prefill-ids cannot carry images yet; this model's image formats are not supported")
     card = None if args.format == "text" else load_cards(Path(args.cards) / args.format)
     engine = {}
     generate = make_generate(args, engine)

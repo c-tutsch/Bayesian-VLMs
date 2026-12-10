@@ -19,7 +19,7 @@ model: Qwen/Qwen4-35B-A3B
 note: Qwen4-35B-A3B MoE, full benchmark, thinking off, greedy answer
 thinking: false
 trust_remote_code: true
-prefill_ids: true     # vLLM's Qwen4 chat encoder refuses to continue a pre-filled answer; text format only for now
+prefill_ids: true     # vLLM's Qwen4 chat encoder refuses to continue a pre-filled answer
 answer_sampling:
   temperature: 0      # greedy
 max_model_len: 8192   # enough for text (about 1k tokens at n_obs=5); check prompt lengths before an image run
