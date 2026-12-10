@@ -129,6 +129,12 @@ p.add_argument(
     help="folder holding <format>/manifest.jsonl and the PNGs (from generate_*_cards.py in the repository root)",
 )
 p.add_argument(
+    "--prefill-ids",
+    action="store_true",
+    help="append the answer pre-fill as tokens instead of asking vLLM to continue an assistant message, for "
+    "models whose chat encoder does not support that (Qwen4); text format only, no effect with --thinking",
+)
+p.add_argument(
     "--trust-remote-code",
     action="store_true",
     help="let vLLM run code from the model repository, for models that require it (Qwen4)",
@@ -451,6 +457,7 @@ def base_manifest(args, engine):
         ),
         "revision": engine.get("revision"),
         "trust_remote_code": args.trust_remote_code,
+        "prefill_ids": args.prefill_ids,
         "dtype": engine.get("dtype"),
         "thinking": args.thinking,
         "think_budget": args.think_budget if args.thinking else None,
@@ -577,6 +584,23 @@ def make_generate(args, engine):
         if answer_kw.get("temperature", 1.0) == 0:
             return SamplingParams(**answer_kw)
         return [SamplingParams(**answer_kw, seed=args.seed + 10_000_000 + i) for i in range(n)]
+
+    if not args.thinking and args.prefill_ids:
+        # For models whose chat encoder refuses to continue a pre-filled assistant message (Qwen4): render the
+        # conversation up to the assistant turn, append the pre-fill as tokens and generate from there. Same
+        # tokenizer calls as the thinking path below. Text only: images need vLLM's own chat preprocessing.
+        tok = llm.get_tokenizer()
+
+        def prefilled(convs):
+            prompts = [
+                tok.encode(tok.apply_chat_template(c, tokenize=False, add_generation_prompt=True, **kw) + PREFILL,
+                           add_special_tokens=False)
+                for c in convs
+            ]
+            outs = llm.generate([{"prompt_token_ids": x} for x in prompts], answer_sps(len(convs)), use_tqdm=True)
+            return [(PREFILL + o.outputs[0].text, False, None) for o in outs]
+
+        return prefilled
 
     if not args.thinking:
 
@@ -712,6 +736,8 @@ def main():
         p.error("--thinking works on token ids and can't carry images; use --format text")
     if args.prompt == "clear-details" and args.format != "text":
         p.error("--prompt clear-details would describe the chosen flight in words; use --prompt clear with images")
+    if args.prefill_ids and args.format != "text" and not args.dry_run:
+        p.error("--prefill-ids cannot carry images yet; this model's image formats are not supported")
     card = None if args.format == "text" else load_cards(Path(args.cards) / args.format)
     engine = {}
     generate = make_generate(args, engine)
