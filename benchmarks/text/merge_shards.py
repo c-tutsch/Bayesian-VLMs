@@ -48,6 +48,9 @@ for m, d in runs:
     if m["status"] != "complete":
         raise SystemExit(f"{d} is {m['status']}, not complete")
     diff = sorted(k for k in set(m) | set(first) if k not in PER_SHARD and m.get(k) != first.get(k))
+    # A shard rerun after an unrelated commit is fine as long as the runner itself is byte-identical.
+    if m["runner_sha256"] == first["runner_sha256"]:
+        diff = [k for k in diff if k != "reference_commit"]
     if diff:
         raise SystemExit(f"{d} differs from {runs[0][1]} in {diff}")
 
@@ -104,6 +107,7 @@ manifest |= {
     "run_id": out.name,
     "shard": None,
     "merged_from": [m["run_id"] for m, _ in runs],
+    "reference_commits": sorted({m["reference_commit"] for m, _ in runs}),  # more than one: see runner_sha256
     "n_users": len(stats["users"]),
     "start": min(m["start"] for m, _ in runs),
     "end": max(m["end"] for m, _ in runs),
