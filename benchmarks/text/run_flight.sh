@@ -2,7 +2,7 @@
 #SBATCH --job-name=flight
 #SBATCH --partition=L40s
 #SBATCH --gres=gpu:1
-#SBATCH --cpus-per-task=8
+#SBATCH --cpus-per-task=16
 #SBATCH --mem=64G
 #SBATCH --time=12:00:00
 #SBATCH --output=slurm_logs/%j-%x.out

@@ -6,4 +6,4 @@ max_model_len: 8192
 tp: 2
 slurm:
   gres: gpu:2
-  time: "04:00:00"
+  time: "24:00:00"    # safe for image formats and shards too (text alone: 0.6 h); a job that hits the limit cannot be resumed

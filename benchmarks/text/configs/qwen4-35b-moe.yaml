@@ -27,4 +27,4 @@ tp: 2
 slurm:
   gres: gpu:2
   mem: 128G           # 41 GB n-gram table in host RAM + runtime
-  time: "06:00:00"    # no runtime measured yet; a job that hits the limit cannot be resumed
+  time: "24:00:00"    # safe for image formats and shards too (text alone: 3.5 h); a job that hits the limit cannot be resumed

@@ -263,8 +263,10 @@ def feedback(rec, choice, trip=None, details=None):
     return f"Feedback on trip {trip}: your option Flight {rec + 1} was {verdict}. {preferred}"
 
 
-def load_cards(directory):
-    """card(relative_path, options) -> PNG path, after checking that the card shows exactly these options."""
+def load_cards(directory, local=None):
+    """card(relative_path, options) -> PNG path, after checking that the card shows exactly these options.
+    With local (a folder on the node's own disk), each card is copied there on first use and that copy is returned:
+    the cluster's shared file system is slow and every card is read for many prompts."""
     directory = Path(directory).resolve()
     if not (directory / "manifest.jsonl").is_file():
         raise SystemExit(
@@ -273,11 +275,21 @@ def load_cards(directory):
         )
     manifest = {r["path"]: r["options"] for r in map(json.loads, open(directory / "manifest.jsonl"))}
 
+    checked = {}
+
     def card(rel, options):
-        path = directory / rel
-        if manifest.get(rel) != options or not path.is_file():
-            raise SystemExit(f"missing or mismatched card {path}; regenerate the cards")
-        return path
+        if manifest.get(rel) != options:
+            raise SystemExit(f"mismatched card {directory / rel}; regenerate the cards")
+        if rel not in checked:
+            path = directory / rel
+            if not path.is_file():
+                raise SystemExit(f"missing card {path}; regenerate the cards")
+            if local:
+                path = Path(local) / directory.name / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(directory / rel, path)
+            checked[rel] = path
+        return checked[rel]
 
     return card
 
@@ -585,7 +597,7 @@ def make_generate(args, engine):
         **({"trust_remote_code": True} if args.trust_remote_code else {}),
         # Up to 5 history cards + the offer. Same settings as benchmarks/visual/run_flight_ada.py on main.
         **(
-            {"allowed_local_media_path": str(Path(args.cards).resolve()), "limit_mm_per_prompt": {"image": 6, "video": 0}}
+            {"allowed_local_media_path": str(Path(args.cards_local or args.cards).resolve()), "limit_mm_per_prompt": {"image": 6, "video": 0}}
             if images
             else {}
         ),
@@ -618,7 +630,15 @@ def make_generate(args, engine):
         # image placeholders don't match the images, so a wrong layout fails loudly instead of scoring nonsense.
         from urllib.parse import unquote, urlparse
 
+        import functools
+
         tok = llm.get_tokenizer()
+
+        @functools.lru_cache(maxsize=None)  # at most 3,220 distinct cards, each used in many prompts
+        def open_card(path):
+            from PIL import Image
+
+            return Image.open(path).convert("RGB")
 
         def to_prompt(conv):
             cards, messages = [], []
@@ -627,9 +647,7 @@ def make_generate(args, engine):
                     parts = []
                     for part in m["content"]:
                         if part["type"] == "image_url":
-                            from PIL import Image
-
-                            cards.append(Image.open(unquote(urlparse(part["image_url"]["url"]).path)).convert("RGB"))
+                            cards.append(open_card(unquote(urlparse(part["image_url"]["url"]).path)))
                             part = {"type": "image"}
                         parts.append(part)
                     m = {**m, "content": parts}
@@ -791,7 +809,15 @@ def main():
         p.error("--thinking works on token ids and can't carry images; use --format text")
     if args.prompt == "clear-details" and args.format != "text":
         p.error("--prompt clear-details would describe the chosen flight in words; use --prompt clear with images")
-    card = None if args.format == "text" else load_cards(Path(args.cards) / args.format)
+    # On the cluster, cards are copied to the node's local disk as they are needed (removed when the job ends).
+    args.cards_local = None
+    if args.format != "text" and os.environ.get("SLURM_JOB_ID") and not args.dry_run:
+        import atexit
+        import tempfile
+
+        args.cards_local = tempfile.mkdtemp(prefix="flight-cards-")
+        atexit.register(shutil.rmtree, args.cards_local, ignore_errors=True)
+    card = None if args.format == "text" else load_cards(Path(args.cards) / args.format, args.cards_local)
     engine = {}
     generate = make_generate(args, engine)
 

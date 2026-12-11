@@ -25,6 +25,7 @@ SBATCH = {"partition": "--partition", "gres": "--gres", "cpus_per_task": "--cpus
 ap = argparse.ArgumentParser()
 ap.add_argument("config")
 ap.add_argument("--print", action="store_true", help="show the command, don't submit")
+ap.add_argument("--time", help="time limit for this submission, overriding the config, e.g. 03:00:00")
 ap.add_argument("--shards", type=int, default=1, help="split the users over this many tasks of one Slurm array job")
 ap.add_argument("--array", help="with --shards: which tasks to submit (default all), e.g. 7 or 3,7 to rerun failed ones")
 argv = sys.argv[1:]
@@ -37,6 +38,8 @@ unknown = set(slurm) - set(SBATCH)
 if unknown:
     raise SystemExit(f"{a.config}: unknown slurm keys {sorted(unknown)}; valid: {sorted(SBATCH)}")
 cmd = ["sbatch", f"--job-name=flight-{Path(a.config).stem}"]
+if a.time:
+    slurm["time"] = a.time
 cmd += [f"{SBATCH[k]}={v}" for k, v in slurm.items()]
 if a.shards > 1:
     # One Slurm array job: task I runs shard I of N (run_flight.sh adds --shard from the task id).
