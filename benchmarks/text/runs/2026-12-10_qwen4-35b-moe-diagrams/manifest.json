@@ -1,0 +1,124 @@
+{
+  "status": "running",
+  "note": "Qwen4-35B-A3B MoE, full benchmark, thinking off, greedy answer",
+  "argv": [
+    "run_flight.py",
+    "--config",
+    "configs/qwen4-35b-moe.yaml",
+    "--format",
+    "diagrams"
+  ],
+  "config": {
+    "path": "configs/qwen4-35b-moe.yaml",
+    "sha256": "5ad6f586284ff9742b1d04413f7f3dfc2f794a4dc4fdf35759865cad1e217886",
+    "values": {
+      "model": "Qwen/Qwen4-35B-A3B",
+      "note": "Qwen4-35B-A3B MoE, full benchmark, thinking off, greedy answer",
+      "thinking": false,
+      "trust_remote_code": true,
+      "prefill_ids": true,
+      "answer_sampling": {
+        "temperature": 0
+      },
+      "max_model_len": 8192,
+      "tp": 2,
+      "slurm": {
+        "gres": "gpu:2",
+        "mem": "128G",
+        "time": "06:00:00"
+      }
+    }
+  },
+  "model": "Qwen/Qwen4-35B-A3B",
+  "format": "diagrams",
+  "prompt": "paper",
+  "cards_manifest_sha256": "bc59162788bcce61eab1a7fffd5c6ec07d33850d282779013c8cd813862e21e9",
+  "revision": "c93e56b88723044caa5fb44d752795e41f7a0cc8",
+  "trust_remote_code": true,
+  "prefill_ids": true,
+  "dtype": "bfloat16",
+  "thinking": false,
+  "think_budget": null,
+  "think_sampling": null,
+  "think_close": null,
+  "think_nudge": null,
+  "samples_per_prompt": 1,
+  "prefill": "The best option is Flight",
+  "system_prompt": null,
+  "chat_template_kwargs": {
+    "enable_thinking": false
+  },
+  "chat_template_sha256": null,
+  "sampling": {
+    "temperature": 0,
+    "max_tokens": 4,
+    "stop": [
+      "."
+    ],
+    "include_stop_str_in_output": true
+  },
+  "context": 8192,
+  "tensor_parallel_size": 2,
+  "enable_prefix_caching": true,
+  "mamba_cache_mode": null,
+  "seed": 0,
+  "n_users": 624,
+  "n_sets": 100,
+  "n_obs": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "dry_run": false,
+  "dataset_sha256": {
+    "data/eval/interaction/flight.jsonl": "fdf227e96fe1871107f781b936d3e31a65a1caa5ab152d02e876f28eca57427d",
+    "data/eval/heldout/flight.json": "efd701e489f037321fa64cbf94131d2e0b93c6bc013643f25624c892fb1b49a0"
+  },
+  "reference_commit": "daf63110e58d2c2c2be2be3eb69ac5058c13cc2c",
+  "git_dirty": false,
+  "runner_sha256": "822fd140bd8084cfdaaa2d76e44e840a6ef92dd3735dada47314a9293c221977",
+  "versions": {
+    "python": "3.11.18",
+    "vllm": "0.35.0rc1.dev683+g6f5c73c62",
+    "torch": "2.14.0+cu132",
+    "transformers": "5.27.0"
+  },
+  "hardware": {
+    "host": "gpu02",
+    "gpus": [
+      "NVIDIA L40S",
+      "NVIDIA L40S"
+    ],
+    "slurm_job_id": "358518",
+    "slurm_partition": "L40s"
+  },
+  "start": "2026-12-10T19:00:43+01:00",
+  "end": null,
+  "run_id": "2026-12-10_qwen4-35b-moe-diagrams",
+  "outcome": {
+    "eval": {
+      "0": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": null,
+        "accuracy": 0.34623397435897435
+      },
+      "1": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": null,
+        "accuracy": 0.37248397435897435
+      }
+    },
+    "interaction": {
+      "1": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": null
+      }
+    }
+  }
+}

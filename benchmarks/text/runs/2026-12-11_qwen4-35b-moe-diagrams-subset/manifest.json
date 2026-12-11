@@ -1,0 +1,219 @@
+{
+  "note": "Qwen4-35B-A3B MoE, full benchmark, thinking off, greedy answer",
+  "config": {
+    "path": "configs/qwen4-35b-moe.yaml",
+    "sha256": "f3e8336e2ad146e74a9d42a0724073f04f2417f457a98275558e8481c4ed97c5",
+    "values": {
+      "model": "Qwen/Qwen4-35B-A3B",
+      "note": "Qwen4-35B-A3B MoE, full benchmark, thinking off, greedy answer",
+      "thinking": false,
+      "trust_remote_code": true,
+      "prefill_ids": true,
+      "answer_sampling": {
+        "temperature": 0
+      },
+      "max_model_len": 8192,
+      "tp": 2,
+      "slurm": {
+        "gres": "gpu:2",
+        "mem": "128G",
+        "time": "24:00:00"
+      }
+    }
+  },
+  "model": "Qwen/Qwen4-35B-A3B",
+  "format": "diagrams",
+  "prompt": "paper",
+  "cards_manifest_sha256": "bc59162788bcce61eab1a7fffd5c6ec07d33850d282779013c8cd813862e21e9",
+  "revision": "c93e56b88723044caa5fb44d752795e41f7a0cc8",
+  "trust_remote_code": true,
+  "prefill_ids": true,
+  "image_chunk": 32,
+  "dtype": "bfloat16",
+  "thinking": false,
+  "think_budget": null,
+  "think_sampling": null,
+  "think_close": null,
+  "think_nudge": null,
+  "samples_per_prompt": 1,
+  "prefill": "The best option is Flight",
+  "system_prompt": null,
+  "chat_template_kwargs": {
+    "enable_thinking": false
+  },
+  "chat_template_sha256": null,
+  "sampling": {
+    "temperature": 0,
+    "max_tokens": 4,
+    "stop": [
+      "."
+    ],
+    "include_stop_str_in_output": true
+  },
+  "context": 8192,
+  "tensor_parallel_size": 2,
+  "enable_prefix_caching": true,
+  "mamba_cache_mode": null,
+  "seed": 0,
+  "n_sets": 58,
+  "n_obs": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "dry_run": false,
+  "dataset_sha256": {
+    "data/eval/interaction/flight.jsonl": "fdf227e96fe1871107f781b936d3e31a65a1caa5ab152d02e876f28eca57427d",
+    "data/eval/heldout/flight.json": "efd701e489f037321fa64cbf94131d2e0b93c6bc013643f25624c892fb1b49a0"
+  },
+  "reference_commit": "cd019c5af2262afb0db91586de3add6d57476928",
+  "git_dirty": false,
+  "runner_sha256": "a5e32b24cc3522d1857432c89469bb7ff2aa518f1a921fea139895af32036911",
+  "versions": {
+    "python": "3.11.18",
+    "vllm": "0.35.0rc1.dev683+g6f5c73c62",
+    "torch": "2.14.0+cu132",
+    "transformers": "5.27.0"
+  },
+  "status": "complete",
+  "run_id": "2026-12-11_qwen4-35b-moe-diagrams-subset",
+  "shard": null,
+  "merged_from": [
+    "2026-12-11_qwen4-35b-moe-diagrams-subset-shard00of8",
+    "2026-12-11_qwen4-35b-moe-diagrams-subset-shard01of8",
+    "2026-12-11_qwen4-35b-moe-diagrams-subset-shard02of8",
+    "2026-12-11_qwen4-35b-moe-diagrams-subset-shard03of8",
+    "2026-12-11_qwen4-35b-moe-diagrams-subset-shard04of8",
+    "2026-12-11_qwen4-35b-moe-diagrams-subset-shard05of8",
+    "2026-12-11_qwen4-35b-moe-diagrams-subset-shard06of8",
+    "2026-12-11_qwen4-35b-moe-diagrams-subset-shard07of8"
+  ],
+  "reference_commits": [
+    "998fd7c3f80afc1b4c0752e43a2b5af8d6a73ef5",
+    "cd019c5af2262afb0db91586de3add6d57476928"
+  ],
+  "n_users": 174,
+  "start": "2026-12-11T17:57:48+01:00",
+  "end": "2026-12-11T19:06:14+01:00",
+  "gpu_hours": 4.39,
+  "hardware": {
+    "host": [
+      "gpu09",
+      "gpu10"
+    ],
+    "gpus": [
+      "NVIDIA L40S",
+      "NVIDIA L40S"
+    ],
+    "slurm_job_id": [
+      "361132",
+      "361133",
+      "361137",
+      "361144",
+      "361193",
+      "361194",
+      "361224",
+      "361046"
+    ],
+    "slurm_partition": "L40s"
+  },
+  "argv": [
+    "run_flight.py",
+    "--config",
+    "configs/qwen4-35b-moe.yaml",
+    "--format",
+    "diagrams",
+    "--n-users",
+    "174",
+    "--n-sets",
+    "58",
+    "--tag",
+    "subset",
+    "--shard",
+    "0/8"
+  ],
+  "outcome": {
+    "eval": {
+      "0": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": null,
+        "accuracy": 0.3150019817677368
+      },
+      "1": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": null,
+        "accuracy": 0.36187078874355927
+      },
+      "2": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": null,
+        "accuracy": 0.3450257629805787
+      },
+      "3": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": null,
+        "accuracy": 0.3638525564803805
+      },
+      "4": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": null,
+        "accuracy": 0.3468093539437178
+      },
+      "5": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": null,
+        "accuracy": 0.35582639714625447
+      }
+    },
+    "interaction": {
+      "1": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": null
+      },
+      "2": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": null
+      },
+      "3": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": null
+      },
+      "4": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": null
+      },
+      "5": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": null
+      }
+    }
+  },
+  "files": {
+    "predictions": {
+      "path": "/mnt/beegfs/hdd/mirror/home/jt28tafu/Bayesian-VLMs-new/benchmarks/text/runs/2026-12-11_qwen4-35b-moe-diagrams-subset/predictions.jsonl.gz",
+      "host": "mgmt01cluster.mai.informatik.tu-darmstadt.de",
+      "bytes": 174041,
+      "sha256": "5c0fe08174b27e627c5a13923be34952db820113cfc3fb6c9697338092aebbda"
+    },
+    "raw": {
+      "path": "/mnt/beegfs/hdd/mirror/home/jt28tafu/Bayesian-VLMs-new/benchmarks/text/runs/2026-12-11_qwen4-35b-moe-diagrams-subset/raw.jsonl.gz",
+      "host": "mgmt01cluster.mai.informatik.tu-darmstadt.de",
+      "bytes": 198948,
+      "sha256": "c820a53ecd744044a20155e4a00aa5bc9eba59be16701ccb4c68fe069df3ff02"
+    }
+  }
+}
