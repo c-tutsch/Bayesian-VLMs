@@ -1,0 +1,291 @@
+{
+  "note": "Qwen4-35B-A3B thinking, reasoning_effort low, 174x58 subset, all rounds",
+  "config": {
+    "path": "configs/qwen4-35b-moe-think-low-subset.yaml",
+    "sha256": "a5e13adf0b9786b19beb14da976e7496f9d17d29cfbcc0f724ead536588dc29b",
+    "values": {
+      "model": "Qwen/Qwen4-35B-A3B",
+      "note": "Qwen4-35B-A3B thinking, reasoning_effort low, 174x58 subset, all rounds",
+      "thinking": true,
+      "chat_template_kwargs": {
+        "reasoning_effort": "low"
+      },
+      "think_budget": 8192,
+      "think_sampling": {
+        "temperature": 1.0,
+        "top_p": 0.95,
+        "top_k": 20,
+        "min_p": 0.0,
+        "presence_penalty": 0.0,
+        "repetition_penalty": 1.0
+      },
+      "answer_sampling": {
+        "temperature": 0
+      },
+      "trust_remote_code": true,
+      "max_model_len": 16384,
+      "tp": 2,
+      "n_users": 174,
+      "n_sets": 58,
+      "seed": 0,
+      "slurm": {
+        "gres": "gpu:2",
+        "mem": "128G",
+        "time": "24:00:00"
+      }
+    }
+  },
+  "model": "Qwen/Qwen4-35B-A3B",
+  "format": "text",
+  "prompt": "paper",
+  "cards_manifest_sha256": null,
+  "revision": "c93e56b88723044caa5fb44d752795e41f7a0cc8",
+  "trust_remote_code": true,
+  "prefill_ids": false,
+  "image_chunk": null,
+  "dtype": "bfloat16",
+  "thinking": true,
+  "think_budget": 8192,
+  "think_sampling": {
+    "temperature": 1.0,
+    "top_p": 0.95,
+    "top_k": 20,
+    "min_p": 0.0,
+    "presence_penalty": 0.0,
+    "repetition_penalty": 1.0
+  },
+  "think_close": "\n</think>\n\n",
+  "think_nudge": "\n\nConsidering the limited time, I have to give the solution based on the thinking directly now.",
+  "samples_per_prompt": 50,
+  "prefill": "The best option is Flight",
+  "system_prompt": null,
+  "chat_template_kwargs": {
+    "enable_thinking": true,
+    "reasoning_effort": "low"
+  },
+  "chat_template_sha256": null,
+  "sampling": {
+    "temperature": 0,
+    "max_tokens": 4,
+    "stop": [
+      "."
+    ],
+    "include_stop_str_in_output": true
+  },
+  "context": 16384,
+  "tensor_parallel_size": 2,
+  "enable_prefix_caching": true,
+  "mamba_cache_mode": null,
+  "seed": 0,
+  "n_sets": 58,
+  "n_obs": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "dry_run": false,
+  "dataset_sha256": {
+    "data/eval/interaction/flight.jsonl": "fdf227e96fe1871107f781b936d3e31a65a1caa5ab152d02e876f28eca57427d",
+    "data/eval/heldout/flight.json": "efd701e489f037321fa64cbf94131d2e0b93c6bc013643f25624c892fb1b49a0"
+  },
+  "reference_commit": "998fd7c3f80afc1b4c0752e43a2b5af8d6a73ef5",
+  "git_dirty": false,
+  "runner_sha256": "a5e32b24cc3522d1857432c89469bb7ff2aa518f1a921fea139895af32036911",
+  "versions": {
+    "python": "3.11.18",
+    "vllm": "0.35.0rc1.dev683+g6f5c73c62",
+    "torch": "2.14.0+cu132",
+    "transformers": "5.27.0"
+  },
+  "status": "complete",
+  "run_id": "2026-12-11_qwen4-35b-moe-think-low-subset",
+  "shard": null,
+  "merged_from": [
+    "2026-12-11_qwen4-35b-moe-think-low-subset-shard00of4",
+    "2026-12-11_qwen4-35b-moe-think-low-subset-shard01of4",
+    "2026-12-11_qwen4-35b-moe-think-low-subset-shard02of4",
+    "2026-12-11_qwen4-35b-moe-think-low-subset-shard03of4"
+  ],
+  "reference_commits": [
+    "998fd7c3f80afc1b4c0752e43a2b5af8d6a73ef5",
+    "a7157cca7a1ad5a7312b22320306488b3b61b2fb"
+  ],
+  "n_users": 174,
+  "start": "2026-12-11T19:18:43+01:00",
+  "end": "2026-12-11T21:34:26+01:00",
+  "gpu_hours": 15.37,
+  "hardware": {
+    "host": [
+      "gpu09",
+      "gpu10"
+    ],
+    "gpus": [
+      "NVIDIA L40S",
+      "NVIDIA L40S"
+    ],
+    "slurm_job_id": [
+      "361244",
+      "361246",
+      "361247",
+      "361234"
+    ],
+    "slurm_partition": "L40s"
+  },
+  "argv": [
+    "run_flight.py",
+    "--config",
+    "configs/qwen4-35b-moe-think-low-subset.yaml",
+    "--shard",
+    "0/4"
+  ],
+  "outcome": {
+    "eval": {
+      "0": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": {
+          "mean": 262.28507728894175,
+          "p50": 218,
+          "p95": 655,
+          "max": 2491,
+          "n": 10092
+        },
+        "accuracy": 0.2907253269916766
+      },
+      "1": {
+        "parse_fail": 0.0,
+        "think_truncated": 9.908838684106223e-05,
+        "think_tokens": {
+          "mean": 324.08382877526753,
+          "p50": 251,
+          "p95": 853,
+          "max": 8192,
+          "n": 10092
+        },
+        "accuracy": 0.4233055885850178
+      },
+      "2": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": {
+          "mean": 400.3554300435989,
+          "p50": 294,
+          "p95": 1122,
+          "max": 8133,
+          "n": 10092
+        },
+        "accuracy": 0.46769718588981374
+      },
+      "3": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0004954419342053111,
+        "think_tokens": {
+          "mean": 523.8825802615934,
+          "p50": 403,
+          "p95": 1454,
+          "max": 8192,
+          "n": 10092
+        },
+        "accuracy": 0.5075307173999207
+      },
+      "4": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0004954419342053111,
+        "think_tokens": {
+          "mean": 594.8145065398336,
+          "p50": 467,
+          "p95": 1663,
+          "max": 8192,
+          "n": 10092
+        },
+        "accuracy": 0.5062425683709869
+      },
+      "5": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.001684502576298058,
+        "think_tokens": {
+          "mean": 690.9155766944115,
+          "p50": 559,
+          "p95": 1918,
+          "max": 8192,
+          "n": 10092
+        },
+        "accuracy": 0.5149623464130004
+      }
+    },
+    "interaction": {
+      "1": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": {
+          "mean": 259.1034482758621,
+          "p50": 207,
+          "p95": 678,
+          "max": 1054,
+          "n": 174
+        }
+      },
+      "2": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": {
+          "mean": 308.867816091954,
+          "p50": 205,
+          "p95": 769,
+          "max": 1891,
+          "n": 174
+        }
+      },
+      "3": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": {
+          "mean": 359.35057471264366,
+          "p50": 266,
+          "p95": 1207,
+          "max": 2221,
+          "n": 174
+        }
+      },
+      "4": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": {
+          "mean": 506.264367816092,
+          "p50": 401,
+          "p95": 1348,
+          "max": 3493,
+          "n": 174
+        }
+      },
+      "5": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": {
+          "mean": 602.471264367816,
+          "p50": 510,
+          "p95": 1562,
+          "max": 3717,
+          "n": 174
+        }
+      }
+    }
+  },
+  "files": {
+    "predictions": {
+      "path": "/mnt/beegfs/hdd/mirror/home/jt28tafu/Bayesian-VLMs-new/benchmarks/text/runs/2026-12-11_qwen4-35b-moe-think-low-subset/predictions.jsonl.gz",
+      "host": "mgmt01cluster.mai.informatik.tu-darmstadt.de",
+      "bytes": 179137,
+      "sha256": "3d3e7dfaceccc9ce2b65be6c12f9659a2102f4e6dac2c8edd081bf71b307407f"
+    },
+    "raw": {
+      "path": "/mnt/beegfs/hdd/mirror/home/jt28tafu/Bayesian-VLMs-new/benchmarks/text/runs/2026-12-11_qwen4-35b-moe-think-low-subset/raw.jsonl.gz",
+      "host": "mgmt01cluster.mai.informatik.tu-darmstadt.de",
+      "bytes": 20751940,
+      "sha256": "d2948af95815a85f8fedf71c84a8f133d353d290a2a79ca1256542833df35544"
+    }
+  }
+}
