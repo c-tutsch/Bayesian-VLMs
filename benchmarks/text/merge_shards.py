@@ -5,7 +5,8 @@
 
 Run it on the server, where each shard's raw.jsonl.gz still is: accuracy, parse failures and thought lengths are
 recomputed from the shards' predictions and raw answers, not averaged from their stats. Refuses to merge unless all
-N shards are present, complete and made with the same settings. The shard folders stay as they are.
+N shards are present, complete and made with the same settings. Leftover folders of failed or repeated tasks may be
+in the list: per shard the complete, most recent folder is used. The shard folders stay as they are.
 """
 
 import argparse
@@ -27,7 +28,19 @@ ap.add_argument("--out", type=Path)
 ap.add_argument("--heldout", default="data/eval/heldout/flight.json")
 a = ap.parse_args()
 
-runs = sorted(((json.loads((d / "manifest.json").read_text()), d) for d in a.shards), key=lambda r: r[0]["shard"])
+found = [(json.loads((d / "manifest.json").read_text()), d) for d in a.shards if (d / "manifest.json").exists()]
+# A wildcard also matches leftovers of failed or repeated tasks (folders ending in -2, -3, ...). Per shard, keep
+# the complete folder, the most recent one if a shard completed more than once, and say what was skipped.
+best = {}
+for m, d in sorted(found, key=lambda r: r[0]["start"]):
+    old = best.get(m["shard"][0])
+    if old is None or m["status"] == "complete" or old[0]["status"] != "complete":
+        if old:
+            print(f"skipping {old[1]} ({old[0]['status']}), using {d}")
+        best[m["shard"][0]] = (m, d)
+    else:
+        print(f"skipping {d} ({m['status']}), using {old[1]}")
+runs = [best[i] for i in sorted(best)]
 first, n = runs[0][0], runs[0][0]["shard"][1]
 if [m["shard"] for m, _ in runs] != [[i, n] for i in range(n)]:
     raise SystemExit(f"need shards 0..{n - 1} of {n} exactly once, got {[m['shard'] for m, _ in runs]}")
@@ -38,7 +51,7 @@ for m, d in runs:
     if diff:
         raise SystemExit(f"{d} differs from {runs[0][1]} in {diff}")
 
-out = a.out or runs[0][1].with_name(re.sub(r"-shard\d+of\d+", "", runs[0][1].name))
+out = a.out or runs[0][1].with_name(re.sub(r"-shard\d+of\d+(-\d+)?$", "", runs[0][1].name))
 if (out / "manifest.json").exists():
     raise SystemExit(f"{out} already holds a run")
 out.mkdir(parents=True, exist_ok=True)
