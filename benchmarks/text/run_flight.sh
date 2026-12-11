@@ -33,4 +33,8 @@ copy_logs() {
 trap 'copy_logs; rm -rf "$TRITON_CACHE_DIR"' EXIT
 trap 'exit 143' TERM  # SLURM time limit / scancel
 
+# Array job from launch.py --shards N: task I runs shard I of N.
+if [ -n "${SLURM_ARRAY_TASK_ID:-}" ] && [ -n "${BENCH_SHARDS:-}" ]; then
+  set -- "$@" --shard "${SLURM_ARRAY_TASK_ID}/${BENCH_SHARDS}"
+fi
 python run_flight.py "$@"

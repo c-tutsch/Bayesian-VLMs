@@ -1,0 +1,109 @@
+"""Join the run folders of a run that was split with --shard I/N (launch.py --shards N) into one run folder.
+
+  python merge_shards.py runs/2026-12-11_gemma4-12b-diagrams-shard*of20
+  -> runs/2026-12-11_gemma4-12b-diagrams/  (the shard folders' common name; --out picks another)
+
+Run it on the server, where each shard's raw.jsonl.gz still is: accuracy, parse failures and thought lengths are
+recomputed from the shards' predictions and raw answers, not averaged from their stats. Refuses to merge unless all
+N shards are present, complete and made with the same settings. The shard folders stay as they are.
+"""
+
+import argparse
+import datetime
+import gzip
+import json
+import re
+import shutil
+from pathlib import Path
+
+from run_flight import file_record, gzip_file, length_summary
+
+# Manifest fields that may differ between shards of one run.
+PER_SHARD = {"argv", "shard", "run_id", "status", "start", "end", "hardware", "files", "outcome", "n_users"}
+
+ap = argparse.ArgumentParser()
+ap.add_argument("shards", nargs="+", type=Path)
+ap.add_argument("--out", type=Path)
+ap.add_argument("--heldout", default="data/eval/heldout/flight.json")
+a = ap.parse_args()
+
+runs = sorted(((json.loads((d / "manifest.json").read_text()), d) for d in a.shards), key=lambda r: r[0]["shard"])
+first, n = runs[0][0], runs[0][0]["shard"][1]
+if [m["shard"] for m, _ in runs] != [[i, n] for i in range(n)]:
+    raise SystemExit(f"need shards 0..{n - 1} of {n} exactly once, got {[m['shard'] for m, _ in runs]}")
+for m, d in runs:
+    if m["status"] != "complete":
+        raise SystemExit(f"{d} is {m['status']}, not complete")
+    diff = sorted(k for k in set(m) | set(first) if k not in PER_SHARD and m.get(k) != first.get(k))
+    if diff:
+        raise SystemExit(f"{d} differs from {runs[0][1]} in {diff}")
+
+out = a.out or runs[0][1].with_name(re.sub(r"-shard\d+of\d+", "", runs[0][1].name))
+if (out / "manifest.json").exists():
+    raise SystemExit(f"{out} already holds a run")
+out.mkdir(parents=True, exist_ok=True)
+
+held = json.load(open(a.heldout))
+stats = json.loads((runs[0][1] / "stats.json").read_text())
+stats["users"] = sorted(u for _, d in runs for u in json.loads((d / "stats.json").read_text())["users"])
+assert len(set(stats["users"])) == len(stats["users"]), "a user is in two shards"
+
+# predictions.jsonl: the shards' lines in user order (rec already holds the random fallback for parse failures).
+preds = sorted(
+    (json.loads(line) for _, d in runs for line in gzip.open(d / "predictions.jsonl.gz", "rt")),
+    key=lambda r: (r["n_obs"], r["user"], r["set"]),
+)
+assert len(preds) == len(stats["users"]) * len(stats["sets"]) * len(first["n_obs"]), "missing or duplicate predictions"
+with open(out / "predictions.jsonl", "w") as f:
+    f.writelines(json.dumps(r) + "\n" for r in preds)
+
+# raw.jsonl: concatenated; parse failures, cut-offs and thought lengths per round come from here.
+groups = {}
+with open(out / "raw.jsonl", "w") as f:
+    for _, d in runs:
+        for line in gzip.open(d / "raw.jsonl.gz", "rt"):
+            f.write(line)
+            r = json.loads(line)
+            key = ("eval", r["n_obs"]) if r["kind"] == "eval" else ("interaction", r["round"])
+            groups.setdefault(key, []).append(r)
+correct = {}
+for r in preds:
+    correct.setdefault(r["n_obs"], []).append(r["rec"] == held["user_idxs"][r["user"]]["idxs"][r["set"]])
+stats["eval"], stats["interaction"] = {}, {}
+for (kind, k), rs in sorted(groups.items()):
+    stats[kind][str(k)] = {
+        "parse_fail": sum(r["rec"] is None for r in rs) / len(rs),
+        "think_truncated": sum(r["think_truncated"] for r in rs) / len(rs),
+        "think_tokens": length_summary([r["think_tokens"] for r in rs]),
+        **({"accuracy": sum(correct[k]) / len(correct[k])} if kind == "eval" else {}),
+    }
+(out / "stats.json").write_text(json.dumps(stats, indent=2))
+
+
+
+def hours(m):
+    return (datetime.datetime.fromisoformat(m["end"]) - datetime.datetime.fromisoformat(m["start"])).total_seconds() / 3600
+
+
+manifest = {k: v for k, v in first.items() if k not in PER_SHARD}
+manifest |= {
+    "status": "complete",
+    "run_id": out.name,
+    "shard": None,
+    "merged_from": [m["run_id"] for m, _ in runs],
+    "n_users": len(stats["users"]),
+    "start": min(m["start"] for m, _ in runs),
+    "end": max(m["end"] for m, _ in runs),
+    "gpu_hours": round(sum(hours(m) * max(1, len(m["hardware"]["gpus"] or [])) for m, _ in runs), 2),
+    "hardware": first["hardware"] | {"host": sorted({m["hardware"]["host"] for m, _ in runs}), "slurm_job_id": [m["hardware"]["slurm_job_id"] for m, _ in runs]},
+    "argv": first["argv"],
+    "outcome": {"eval": stats["eval"], "interaction": stats["interaction"]},
+    "files": {"predictions": file_record(gzip_file(out / "predictions.jsonl")),
+              "raw": file_record(gzip_file(out / "raw.jsonl", remove=True))},
+}
+(out / "manifest.json").write_text(json.dumps(manifest, indent=2))
+if (runs[0][1] / "config.yaml").exists():
+    shutil.copyfile(runs[0][1] / "config.yaml", out / "config.yaml")
+print(f"merged {n} shards, {len(stats['users'])} users -> {out}")
+for k, e in stats["eval"].items():
+    print(f"n_obs={k}", e)

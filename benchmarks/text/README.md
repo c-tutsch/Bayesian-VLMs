@@ -71,6 +71,8 @@ Every config key is one of the options below (dashes become underscores, e.g. `t
 | `--model`         | Hugging Face id (default `Qwen/Qwen2.5-7B-Instruct`)                                 |
 | `--format`        | How each offer is shown: `text` (default), `ocr`, `diagrams`, `diagrams-noise` (see below) |
 | `--cards`         | Folder with the generated PNG cards (default `<repo>/data/generated`)                |
+| `--shard`         | `I/N`: only every N-th selected user, for runs split over parallel jobs (see below) |
+| `--image-chunk`   | Image prompts sent to vLLM per call (default 32)                                     |
 | `--prompt`        | Feedback wording: `paper` (default), `clear`, `clear-details` (see below)            |
 | `--tag`, `--run-dir` | Suffix for the run folder name / explicit run folder                              |
 | `--n-users`       | Seeded random subset of users (default all 624); subsets fail `evaluate_predictions` |
@@ -103,6 +105,17 @@ python launch.py configs/gemma4-12b.yaml -- --format diagrams                   
 ```
 
 The conversations are identical to those of the earlier visual runner (`benchmarks/visual/run_flight_ada.py`), whose full Qwen3.5-9B results in `benchmarks/visual/results/ada-qwen35-9b-bf16/` are the reference for a new setup: a Qwen3.5-9B run here should land within about 0.1 pp of them. Image prompts are much longer than text ones (about 950 tokens per card for Qwen3.5, so about 5,700 at n_obs=5), so expect clearly longer runtimes than for text and check that `max_model_len` fits.
+
+### Splitting a run over parallel jobs
+
+A full image run (624 users x 100 sets x 6 rounds, up to six cards per prompt) takes tens of GPU hours, far more than one job's time limit, and a job cannot be resumed. `--shards N` submits one Slurm array job with N tasks (`<jobid>_0` ... `<jobid>_N-1`), each running one shard of the users on its own GPUs; each writes its own run folder, and `merge_shards.py` joins them into one run with one manifest and one `stats.json`. The merged result is identical to an unsplit run for greedy decoding; sampled runs use a separate seed range per shard.
+
+```bash
+python launch.py configs/gemma4-12b.yaml --shards 20 -- --format diagrams   # 1 array job, 20 tasks -> runs/<date>_gemma4-12b-diagrams-shardIIof20/
+python merge_shards.py runs/<date>_gemma4-12b-diagrams-shard*of20           # when all are done -> runs/<date>_gemma4-12b-diagrams/
+```
+
+The merge refuses incomplete or inconsistent sets of shards, so a failed shard has to be rerun first (`python launch.py ... --shards 20 --array 7` resubmits only task 7). Shard folders are git-ignored; commit the merged folder. Its manifest lists the parts (`merged_from`) and the summed `gpu_hours`.
 
 ### Prompt variants
 

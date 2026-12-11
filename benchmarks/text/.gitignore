@@ -12,6 +12,9 @@ runs/*-test-[0-9]*/
 runs/*-dry/
 runs/*-dry-[0-9]*/
 
+# Parts of a split run (--shard); only the folder written by merge_shards.py is committed
+runs/*-shard[0-9]*of[0-9]*/
+
 # Legacy --out layout
 *.raw.jsonl
 *.raw.jsonl.gz

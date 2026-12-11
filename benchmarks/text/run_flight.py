@@ -123,6 +123,26 @@ p.add_argument(
     help="feedback wording: paper (Table H3), clear (questions and feedback name the trip), "
     "clear-details (clear + the chosen flight's features repeated in the feedback; text only)",
 )
+def shard_arg(text):
+    i, n = map(int, text.split("/"))
+    if not 0 <= i < n:
+        raise argparse.ArgumentTypeError("use I/N with 0 <= I < N, e.g. 3/20")
+    return [i, n]
+
+
+p.add_argument(
+    "--shard",
+    type=shard_arg,
+    help="I/N: run only every N-th user, starting at the I-th, of the selected users (0-based), so a run can be "
+    "split over N parallel jobs; merge_shards.py joins the N run folders. launch.py --shards N submits them all",
+)
+p.add_argument(
+    "--image-chunk",
+    type=int,
+    default=IMAGE_CHUNK,
+    help="image prompts sent to vLLM per call (default 32); larger keeps the GPU busier but holds more "
+    "prepared images in RAM",
+)
 p.add_argument(
     "--cards",
     default=str(Path(__file__).resolve().parents[2] / "data/generated"),
@@ -363,11 +383,12 @@ def output_paths(args):
         else:
             fmt = None if args.format == "text" else args.format
             prompt = None if args.prompt == "paper" else args.prompt
+            shard = f"shard{args.shard[0]:02d}of{args.shard[1]}" if args.shard else None
             if args.config:  # the config name already says model and mode
-                short, tags = Path(args.config).stem, [fmt, prompt, args.tag, "dry" if args.dry_run else None]
+                short, tags = Path(args.config).stem, [fmt, prompt, args.tag, shard, "dry" if args.dry_run else None]
             else:
                 short = args.model.split("/")[-1].lower().removesuffix("-instruct")
-                tags = ["think" if args.thinking else None, fmt, prompt, args.tag, "dry" if args.dry_run else None]
+                tags = ["think" if args.thinking else None, fmt, prompt, args.tag, shard, "dry" if args.dry_run else None]
             name = "_".join([datetime.date.today().isoformat(), "-".join([short] + [t for t in tags if t])])
             d, i = Path("runs") / name, 2
             while d.exists():  # never overwrite an earlier run
@@ -458,6 +479,7 @@ def base_manifest(args, engine):
         "revision": engine.get("revision"),
         "trust_remote_code": args.trust_remote_code,
         "prefill_ids": args.prefill_ids,
+        "image_chunk": args.image_chunk if args.format != "text" else None,
         "dtype": engine.get("dtype"),
         "thinking": args.thinking,
         "think_budget": args.think_budget if args.thinking else None,
@@ -480,6 +502,7 @@ def base_manifest(args, engine):
         "enable_prefix_caching": True,
         "mamba_cache_mode": engine.get("mamba_cache_mode"),
         "seed": args.seed,
+        "shard": args.shard,
         "n_users": args.n_users or 624,
         "n_sets": args.n_sets or 100,
         "n_obs": args.eval_n_obs,
@@ -546,6 +569,8 @@ def make_generate(args, engine):
     from vllm.engine.arg_utils import EngineArgs
 
     images = args.format != "text"
+    # Sampled runs: every shard gets its own seed range, so equal prompts in different shards draw differently.
+    gen_seed = args.seed + 100_000_000 * (args.shard[0] if args.shard else 0)
     # Prefix caching for hybrid models (Qwen3.5); ignored by plain transformers. Newer vLLM (the nightly that
     # Qwen4 needs) no longer has the option, so it is passed only where it exists and the manifest says which.
     mamba = {"mamba_cache_mode": "align"} if "mamba_cache_mode" in {f.name for f in dataclasses.fields(EngineArgs)} else {}
@@ -583,7 +608,7 @@ def make_generate(args, engine):
         # One seed per request, so sampled answers are reproducible and repeats of a prompt differ.
         if answer_kw.get("temperature", 1.0) == 0:
             return SamplingParams(**answer_kw)
-        return [SamplingParams(**answer_kw, seed=args.seed + 10_000_000 + i) for i in range(n)]
+        return [SamplingParams(**answer_kw, seed=gen_seed + 10_000_000 + i) for i in range(n)]
 
     if not args.thinking and args.prefill_ids:
         # For models whose chat encoder refuses to continue a pre-filled assistant message (Qwen4): render the
@@ -617,7 +642,7 @@ def make_generate(args, engine):
 
         def prefilled(convs):
             sps = answer_sps(len(convs))  # seeds are numbered over the whole call, not per chunk
-            step = IMAGE_CHUNK if images else max(len(convs), 1)
+            step = args.image_chunk if images else max(len(convs), 1)
             outs = []
             for i in range(0, len(convs), step):
                 outs += llm.generate(
@@ -625,8 +650,9 @@ def make_generate(args, engine):
                     sps[i : i + step] if isinstance(sps, list) else sps,
                     use_tqdm=not images,
                 )
-                if images and i // step % 100 == 0:
-                    print(f"  {min(i + step, len(convs))}/{len(convs)} prompts", flush=True)
+                if images and i // step % 20 == 0:
+                    now = datetime.datetime.now().strftime("%H:%M:%S")
+                    print(f"  {now} {min(i + step, len(convs))}/{len(convs)} prompts", flush=True)
             return [(PREFILL + o.outputs[0].text, False, None) for o in outs]
 
         return prefilled
@@ -635,7 +661,7 @@ def make_generate(args, engine):
 
         def chat(convs):
             sps = answer_sps(len(convs))  # seeds are numbered over the whole call, not per chunk
-            step = IMAGE_CHUNK if images else max(len(convs), 1)
+            step = args.image_chunk if images else max(len(convs), 1)
             outs = []
             for i in range(0, len(convs), step):
                 outs += llm.chat(
@@ -646,8 +672,9 @@ def make_generate(args, engine):
                     chat_template_kwargs=kw,
                     use_tqdm=not images,  # one bar per chunk would flood the log
                 )
-                if images and i // step % 100 == 0:
-                    print(f"  {min(i + step, len(convs))}/{len(convs)} prompts", flush=True)
+                if images and i // step % 20 == 0:
+                    now = datetime.datetime.now().strftime("%H:%M:%S")
+                    print(f"  {now} {min(i + step, len(convs))}/{len(convs)} prompts", flush=True)
             return [(PREFILL + o.outputs[0].text, False, None) for o in outs]
 
         return chat
@@ -696,8 +723,7 @@ def make_generate(args, engine):
             [
                 SamplingParams(
                     **sampling,
-                    seed=args.seed
-                    + i,  # reproducible, and different for repeats of the same prompt
+                    seed=gen_seed + i,  # reproducible, and different for repeats of the same prompt
                     max_tokens=max(1, min(args.think_budget, r)),
                     stop_token_ids=[end_id],
                 )
@@ -796,6 +822,10 @@ def main():
             range(len(held["all_options"])), args.n_sets or len(held["all_options"])
         )
     )
+    if args.shard:  # after the subset is drawn, so the N shards together are exactly the unsplit run
+        user_ids = user_ids[args.shard[0] :: args.shard[1]]
+        if not user_ids:
+            raise SystemExit(f"shard {args.shard[0]}/{args.shard[1]} has no users")
     rows = [rows[u] for u in user_ids]
     sets = [held["all_options"][s] for s in set_ids]
     labels = [[held["user_idxs"][u]["idxs"][s] for s in set_ids] for u in user_ids]
