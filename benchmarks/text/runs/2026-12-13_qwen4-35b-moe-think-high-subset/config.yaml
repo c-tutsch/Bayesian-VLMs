@@ -1,0 +1,33 @@
+# Qwen4-35B-A3B thinking with reasoning_effort "high", text, rounds 0 and 5, on the 174 x 58 subset (seed 0: the same
+# users and sets as qwen3.5-9b-think-subset.yaml, so the two thinking runs and every full run can be compared on
+# identical cases). Model notes (vLLM nightly, trust_remote_code, memory) are in qwen4-35b-moe.yaml.
+# From the 10-user test of 2026-12-13 at budget 32768: thoughts average 5,500 tokens at n_obs=5 (median 2,400), and
+# 3 of 50 ran to the full 32,768. Budget 16384 cuts those runaways short (about a fifth of all tokens); expect
+# think_truncated around 6-8 %. Size: about 45 M generated tokens at n_obs=5, roughly 30 GPU-hours at the low-effort
+# run's throughput (26 M tokens in 15.4 GPU-hours). Compare with qwen4-35b-moe-think-low-subset.yaml on identical cases.
+model: Qwen/Qwen4-35B-A3B
+note: Qwen4-35B-A3B thinking, reasoning_effort high, 174x58 subset, rounds 0 and 5
+thinking: true
+chat_template_kwargs:
+  reasoning_effort: high
+think_budget: 16384
+think_sampling:       # Qwen4 model card, thinking mode
+  temperature: 1.0
+  top_p: 0.95
+  top_k: 20
+  min_p: 0.0
+  presence_penalty: 0.0
+  repetition_penalty: 1.0
+answer_sampling:      # the flight number after the thought: greedy, as in all other runs
+  temperature: 0
+trust_remote_code: true
+max_model_len: 20480  # longest text prompt (about 1k tokens at n_obs=5) + think budget
+tp: 2
+n_users: 174
+n_sets: 58
+seed: 0
+eval_n_obs: [0, 5]   # delete this line for all six rounds (roughly 3x the cost)
+slurm:
+  gres: gpu:2
+  mem: 128G
+  time: "24:00:00"    # stats.json is written after every round, so a job that runs out keeps the finished rounds
