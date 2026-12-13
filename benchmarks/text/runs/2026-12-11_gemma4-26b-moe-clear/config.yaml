@@ -1,0 +1,9 @@
+# Gemma 4 26B MoE (few active parameters, so fast), thinking off, full benchmark. Second model family.
+model: google/gemma-4-26B-A4B-it
+note: Gemma 4 26B MoE, full benchmark, thinking off
+thinking: false
+max_model_len: 8192
+tp: 2
+slurm:
+  gres: gpu:2
+  time: "24:00:00"    # safe for image formats and shards too (text alone: 0.6 h); a job that hits the limit cannot be resumed
