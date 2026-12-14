@@ -4,15 +4,17 @@
   -> runs/2026-12-11_gemma4-12b-diagrams/  (the shard folders' common name; --out picks another)
 
 Run it on the server, where each shard's raw.jsonl.gz still is: accuracy, parse failures and thought lengths are
-recomputed from the shards' predictions and raw answers, not averaged from their stats. Refuses to merge unless all
-N shards are present, complete and made with the same settings. Leftover folders of failed or repeated tasks may be
-in the list: per shard the complete, most recent folder is used. The shard folders stay as they are.
+recomputed from the shards' predictions and raw answers, not averaged from their stats. Refuses to merge unless the
+complete shard folders hold every user exactly once and were made with the same settings. Leftover folders of failed
+or repeated tasks may be in the list: per shard the most recent complete folder is used. A failed shard may be rerun
+in finer pieces (shard 3 of 8 as shards 3 and 11 of 16). The shard folders stay as they are.
 """
 
 import argparse
 import datetime
 import gzip
 import json
+import math
 import re
 import shutil
 from pathlib import Path
@@ -33,20 +35,28 @@ found = [(json.loads((d / "manifest.json").read_text()), d) for d in a.shards if
 # the complete folder, the most recent one if a shard completed more than once, and say what was skipped.
 best = {}
 for m, d in sorted(found, key=lambda r: r[0]["start"]):
-    old = best.get(m["shard"][0])
-    if old is None or m["status"] == "complete" or old[0]["status"] != "complete":
-        if old:
-            print(f"skipping {old[1]} ({old[0]['status']}), using {d}")
-        best[m["shard"][0]] = (m, d)
-    else:
-        print(f"skipping {d} ({m['status']}), using {old[1]}")
-runs = [best[i] for i in sorted(best)]
-first, n = runs[0][0], runs[0][0]["shard"][1]
-if [m["shard"] for m, _ in runs] != [[i, n] for i in range(n)]:
-    raise SystemExit(f"need shards 0..{n - 1} of {n} exactly once, got {[m['shard'] for m, _ in runs]}")
-for m, d in runs:
+    key = tuple(m["shard"])
     if m["status"] != "complete":
-        raise SystemExit(f"{d} is {m['status']}, not complete")
+        print(f"skipping {d} ({m['status']})")
+        continue
+    if key in best:
+        print(f"skipping {best[key][1]} (repeated), using {d}")
+    best[key] = (m, d)
+runs = [best[k] for k in sorted(best)]
+if not runs:
+    raise SystemExit("no complete shard folder")
+first = runs[0][0]
+# Shard I/N holds every N-th user from the I-th on, so a failed shard may be rerun in finer pieces (3/8 as 3/16 and
+# 11/16). Together the folders must hold every position exactly once.
+period = math.lcm(*(n for _, n in best))
+cover = [sum(r % n == i for i, n in best) for r in range(period)]
+if set(cover) != {1}:
+    raise SystemExit(
+        f"shards {sorted(best)} do not cover every user exactly once: "
+        f"positions (mod {period}) missing {[r for r, c in enumerate(cover) if c == 0]}, "
+        f"doubled {[r for r, c in enumerate(cover) if c > 1]}"
+    )
+for m, d in runs:
     diff = sorted(k for k in set(m) | set(first) if k not in PER_SHARD and m.get(k) != first.get(k))
     # A shard rerun after an unrelated commit is fine as long as the runner itself is byte-identical.
     if m["runner_sha256"] == first["runner_sha256"]:
@@ -121,6 +131,6 @@ manifest |= {
 (out / "manifest.json").write_text(json.dumps(manifest, indent=2))
 if (runs[0][1] / "config.yaml").exists():
     shutil.copyfile(runs[0][1] / "config.yaml", out / "config.yaml")
-print(f"merged {n} shards, {len(stats['users'])} users -> {out}")
+print(f"merged {len(runs)} shards, {len(stats['users'])} users -> {out}")
 for k, e in stats["eval"].items():
     print(f"n_obs={k}", e)
