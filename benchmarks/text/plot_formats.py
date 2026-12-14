@@ -241,6 +241,8 @@ for m, s_, c in runs:
     if not (m["thinking"] and (m.get("format") or "text") == "text" and m["model"] in text):
         continue
     cut = np.ix_(range(6), s_["users"], s_["sets"])
+    if np.isnan(c[cut]).any():  # only some rounds were run: shown in slide_text_vs_diagrams.png instead
+        continue
     name = NAMES.get(short(m["model"]), short(m["model"]))
     effort = (m.get("chat_template_kwargs") or {}).get("reasoning_effort")
     series = [(f"text, thinking{f' ({effort} effort)' if effort else ''}", c[cut], THINK), ("text, no thinking", text[m["model"]][cut], TEXT)]
@@ -294,15 +296,18 @@ HERO = "Qwen4-35B-A3B"
 for model, ct, cd, n_u, n_s in pairs:
     if short(model) != HERO:
         continue
-    fig, ax = plt.subplots(figsize=(9, 5))
-    ax.plot(x, [100 * bayes["values"][str(k)] for k in x], "-o", color=INK, lw=2, ms=5)
-    ax.text(5.15, 100 * bayes["values"]["5"], f"{bayes['label']}  {100 * bayes['values']['5']:.1f}", va="center", fontsize=13, color=INK)
+    # Styled like the report's accuracy panel next to it on the slide: 7.4 x 5.2 in, 14 pt type, bold end labels
+    # in the line's colour, grey left and bottom axes.
+    fig, ax = plt.subplots(figsize=(7.4, 5.2))
+    end = lambda y, t, col: ax.text(5.2, y, t, va="center", fontsize=14, color=col, weight="bold")  # noqa: E731
+    ax.plot(x, [100 * bayes["values"][str(k)] for k in x], "-o", color=INK, lw=2.5, ms=7)
+    end(100 * bayes["values"]["5"], f"Bayesian  {100 * bayes['values']['5']:.1f}", INK)
     for g, col, lab in ((ct, TEXT, "Text"), (cd, DIAG, "Diagrams")):
         acc = 100 * g.mean((1, 2))
         half = np.array([100 * ci(g[k]) for k in x])
         ax.fill_between(x, acc - half, acc + half, color=col, alpha=0.15, lw=0)
-        ax.plot(x, acc, "-o", color=col, lw=3, ms=7, mec="white", mew=1.5)
-        ax.text(5.15, acc[-1], f"{lab}  {acc[-1]:.1f}", va="center", fontsize=13, color=INK, weight="bold")
+        ax.plot(x, acc, "-o", color=col, lw=2.5, ms=8, mec="white", mew=1.5)
+        end(acc[-1], f"{lab}  {acc[-1]:.1f}", col)
     for m, s_, c in runs:  # thinking runs of the same model; dotted if only some rounds were run
         if m["thinking"] and m["model"] == model and (m.get("format") or "text") == "text":
             g = c[subset]
@@ -310,22 +315,26 @@ for model, ct, cd, n_u, n_s in pairs:
             acc = np.array([100 * g[k].mean() for k in ks])
             half = np.array([100 * ci(g[k]) for k in ks])
             effort = (m.get("chat_template_kwargs") or {}).get("reasoning_effort")
-            ax.fill_between(ks, acc - half, acc + half, color=THINK, alpha=0.15, lw=0)
-            ax.plot(ks, acc, "-o" if len(ks) == 6 else ":o", color=THINK, lw=3, ms=7, mec="white", mew=1.5)
-            ax.text(5.15, acc[-1], f"Text + thinking{f' ({effort})' if effort else ''}  {acc[-1]:.1f}", va="center",
-                    fontsize=13, color=INK, weight="bold")
-    ax.hlines(100 / 3, -0.2, 5.1, color=MUTED, lw=1, ls=(0, (2, 3)))
-    ax.text(5.15, 100 / 3 - 2.5, "chance  33.3", va="center", fontsize=11, color=MUTED)
+            if len(ks) == 6:
+                ax.fill_between(ks, acc - half, acc + half, color=THINK, alpha=0.15, lw=0)
+            else:  # no band between rounds that were not run
+                ax.errorbar(ks, acc, half, fmt="none", ecolor=THINK, elinewidth=2, capsize=4)
+            ax.plot(ks, acc, "-o" if len(ks) == 6 else ":o", color=THINK, lw=2.5, ms=8, mec="white", mew=1.5)
+            end(acc[-1], f"+ thinking{f' ({effort})' if effort else ''}  {acc[-1]:.1f}", THINK)
+    ax.axhline(100 / 3, color=MUTED, lw=1, ls=(0, (2, 3)))
+    ax.text(2.5, 100 / 3 - 0.8, "chance 33.3", va="top", ha="center", fontsize=12, color=MUTED)
     ax.set_xticks(x)
-    ax.set_xlim(-0.2, 7.3)
+    ax.set_xlim(-0.25, 9.3)
     ax.set_ylim(25, 86)
-    ax.set_xlabel("Rounds of feedback seen", color=INK, fontsize=13)
-    ax.set_ylabel("Accuracy (%)", color=INK, fontsize=13)
+    ax.set_xlabel("Round (interactions with feedback)", color=INK, fontsize=14, x=0.28)
+    ax.set_ylabel("Accuracy (%)", color=MUTED, fontsize=14)
+    ax.set_title(f"Newer model: {HERO.split('-A')[0]} (our runs)", loc="left", fontsize=15, color=INK, pad=10)
     style(ax)
-    ax.tick_params(labelsize=12, colors=INK)
-    fig.text(0.01, 0.01, f"{NAMES[HERO]}, same {n_u} users × {n_s} option sets for text and diagrams; bands: 95 % interval. "
-             "Bayesian Assistant on the full benchmark.", fontsize=9, color=MUTED)
-    fig.tight_layout(rect=(0, 0.04, 1, 1))
+    ax.spines[["left", "bottom"]].set_color(MUTED)
+    ax.tick_params(labelsize=14, colors=INK)
+    fig.text(0.02, 0.01, f"Same {n_u} users × {n_s} option sets for the model curves, bands: 95 % interval.\n"
+             "Bayesian on the full benchmark. Dotted: only rounds 0 and 5 run.", fontsize=9.5, color=MUTED)
+    fig.tight_layout(rect=(0, 0.07, 1, 1))
     fig.savefig("figures/slide_text_vs_diagrams.png", dpi=200)
 
 # How often the recommendation has the same flight number (1/2/3) as the flight the user chose in the last feedback
@@ -361,3 +370,123 @@ fig.savefig("figures/slide_position_copying.png", dpi=200)
 numbers["position_copying"] = {"base_rate": round(base, 1), **{f"{n} / {f}": round(v, 1) for (n, f), v in copy.items()}}
 Path("figures/formats.json").write_text(json.dumps(numbers, indent=1))
 print("position copying", numbers["position_copying"])
+
+
+# Backup slide: every full text run (paper prompt, no thinking) on the whole benchmark, with the Bayesian Assistant.
+ALL = {"Qwen2.5-7B-Instruct": ("Qwen 2.5 7B", "#8bb8ee"), "Qwen2.5-32B-Instruct": ("Qwen 2.5 32B", "#1f5fb0"),
+       "Qwen3.5-9B": ("Qwen 3.5 9B", "#00a383"), "gemma-4-12B-it": ("Gemma 4 12B", "#f4a271"),
+       "gemma-4-26B-A4B-it": ("Gemma 4 26B-A4B", "#d2551c"), "Qwen4-35B-A3B": ("Qwen 4 35B-A3B", THINK)}
+fig, ax = plt.subplots(figsize=(10, 5.6))
+ends = [(100 * bayes["values"]["5"], bayes["label"], INK)]
+ax.plot(x, [100 * bayes["values"][str(k)] for k in x], "-o", color=INK, lw=2.5, ms=7, mec="white", mew=1)
+for model, c in text.items():
+    if short(model) in ALL and not np.isnan(c).any():
+        name, col = ALL[short(model)]
+        acc = 100 * c.mean((1, 2))
+        ax.plot(x, acc, "-o", color=col, lw=2.5, ms=7, mec="white", mew=1)
+        ends.append((acc[-1], name, col))
+y_lab = -1e9
+for y, name, col in sorted(ends):  # labels at the line ends, pushed apart where the values are close
+    y_lab = max(y, y_lab + 2.6)
+    ax.annotate(f"{name}  {y:.1f}", (5, y), xytext=(5.35, y_lab), va="center", fontsize=12, color=INK,
+                arrowprops={"arrowstyle": "-", "color": col, "lw": 1.2, "shrinkA": 0, "shrinkB": 0})
+ax.axhline(100 / 3, color=MUTED, lw=1, ls=(0, (4, 3)))
+ax.text(0.05, 100 / 3 - 1, "Random (33%)", va="top", fontsize=10, color=MUTED)
+ax.set_xticks(x)
+ax.set_xlim(-0.2, 7.2)
+ax.set_ylim(28, 86)
+ax.set_xlabel("Rounds of feedback seen", color=INK, fontsize=13)
+ax.set_ylabel("Accuracy (%)", color=INK, fontsize=13)
+ax.set_title("Accuracy per round: models stay far below the Bayesian Assistant", loc="left", fontsize=14, color=INK, pad=10)
+style(ax)
+ax.tick_params(labelsize=12, colors=INK)
+fig.tight_layout()
+fig.savefig("figures/slide_all_text_models.png", dpi=200)
+
+
+# Prompt variants (text, no thinking): per model, the paper prompt against every other --prompt on the cases of the
+# variant runs. Same style as slide_text_vs_diagrams.png.
+PROMPTS = {"paper": ("Paper prompt", TEXT), "clear": ("Clear", "#00b894"), "clear-details": ("Clear + details", "#0a7d68")}
+variants = {}
+for m, s_, c in runs:
+    pr = m.get("prompt") or "paper"
+    if pr != "paper" and not m["thinking"] and (m.get("format") or "text") == "text" and m["model"] in text:
+        variants.setdefault(m["model"], []).append((pr, s_, c))
+for model, vs in variants.items():
+    s0 = vs[0][1]
+    assert all(v[1]["users"] == s0["users"] and v[1]["sets"] == s0["sets"] for v in vs), "prompt runs on different cases"
+    cut = np.ix_(range(6), s0["users"], s0["sets"])
+    name = NAMES.get(short(model), short(model))
+    series = [("paper", text[model][cut])] + sorted(((pr, c[cut]) for pr, _, c in vs), key=lambda t: list(PROMPTS).index(t[0]))
+    fig, ax = plt.subplots(figsize=(7.4, 5.2))
+    end = lambda y, t, col: ax.text(5.2, y, t, va="center", fontsize=14, color=col, weight="bold")  # noqa: E731
+    ax.plot(x, [100 * bayes["values"][str(k)] for k in x], "-o", color=INK, lw=2.5, ms=7)
+    end(100 * bayes["values"]["5"], f"Bayesian  {100 * bayes['values']['5']:.1f}", INK)
+    for pr, g in series:
+        lab, col = PROMPTS[pr]
+        acc = 100 * g.mean((1, 2))
+        half = np.array([100 * ci(g[k]) for k in x])
+        ax.fill_between(x, acc - half, acc + half, color=col, alpha=0.15, lw=0)
+        ax.plot(x, acc, "-o", color=col, lw=2.5, ms=8, mec="white", mew=1.5)
+        end(acc[-1], f"{lab}  {acc[-1]:.1f}", col)
+        if pr != "paper":
+            numbers.setdefault(name, {})[f"prompt_{pr}_minus_paper"] = [pm(g[k] - series[0][1][k]) for k in x]
+    ax.axhline(100 / 3, color=MUTED, lw=1, ls=(0, (2, 3)))
+    ax.text(2.5, 100 / 3 - 0.8, "chance 33.3", va="top", ha="center", fontsize=12, color=MUTED)
+    ax.set_xticks(x)
+    ax.set_xlim(-0.25, 9.3)
+    ax.set_ylim(25, 86)
+    ax.set_xlabel("Round (interactions with feedback)", color=INK, fontsize=14, x=0.28)
+    ax.set_ylabel("Accuracy (%)", color=MUTED, fontsize=14)
+    ax.set_title(f"{name}: feedback wording (text, no thinking)", loc="left", fontsize=15, color=INK, pad=10)
+    style(ax)
+    ax.spines[["left", "bottom"]].set_color(MUTED)
+    ax.tick_params(labelsize=14, colors=INK)
+    fig.text(0.02, 0.01, f"Same {len(s0['users'])} users × {len(s0['sets'])} option sets for the model curves, bands: 95 % interval.\n"
+             "Bayesian on the full benchmark.", fontsize=9.5, color=MUTED)
+    fig.tight_layout(rect=(0, 0.07, 1, 1))
+    fig.savefig(f"figures/slide_prompts_{short(model).lower()}.png", dpi=200)
+Path("figures/formats.json").write_text(json.dumps(numbers, indent=1))
+
+
+# Thinking with diagrams: Qwen3.5-9B on 40 users x 58 option sets with the visual runner (branch main, think budget
+# 8192). Only per-round totals exist there, so no bands; its bootstrap intervals for the differences go in the footer.
+import csv  # noqa: E402
+
+src = Path("../visual/results/ada-qwen35-9b-thinking-8192-four-formats-40")
+if src.exists():
+    tab = {(r["format"], int(r["n_obs"])): r for r in csv.DictReader(open(src / "paired-comparison.csv"))}
+    cut = json.load(open(src / "diagnostics.json"))["thinking"]["truncated_rate"]
+    fig, ax = plt.subplots(figsize=(7.4, 5.2))
+    end = lambda y, t, col: ax.text(5.2, y, t, va="center", fontsize=14, color=col, weight="bold")  # noqa: E731
+    ax.plot(x, [100 * bayes["values"][str(k)] for k in x], "-o", color=INK, lw=2.5, ms=7)
+    end(100 * bayes["values"]["5"], f"Bayesian  {100 * bayes['values']['5']:.1f}", INK)
+    ends_ = []
+    for fmt, col, lab in (("text", TEXT, "Text"), ("diagrams", DIAG, "Diagrams")):
+        for key, ls, suffix in (("thinking_8192_accuracy", "-", " + thinking"), ("without_thinking_accuracy", "--", "")):
+            acc = [100 * float(tab[fmt, k][key]) for k in x]
+            ax.plot(x, acc, ls + "o", color=col, lw=2.5, ms=8, mec="white", mew=1.5, alpha=1 if suffix else 0.6)
+            ends_.append((acc[-1], f"{lab}{suffix}  {acc[-1]:.1f}", col))
+    y_lab = -1e9
+    for y, t, col in sorted(ends_):  # end labels pushed apart where the values are close
+        y_lab = max(y, y_lab + 3.6)
+        end(y_lab, t, col)
+    ax.axhline(100 / 3, color=MUTED, lw=1, ls=(0, (2, 3)))
+    ax.text(2.5, 100 / 3 - 0.8, "chance 33.3", va="top", ha="center", fontsize=12, color=MUTED)
+    ax.set_xticks(x)
+    ax.set_xlim(-0.25, 9.3)
+    ax.set_ylim(25, 86)
+    ax.set_xlabel("Round (interactions with feedback)", color=INK, fontsize=14, x=0.28)
+    ax.set_ylabel("Accuracy (%)", color=MUTED, fontsize=14)
+    ax.set_title("Qwen3.5-9B: thinking on text and diagrams", loc="left", fontsize=15, color=INK, pad=10)
+    style(ax)
+    ax.spines[["left", "bottom"]].set_color(MUTED)
+    ax.tick_params(labelsize=14, colors=INK)
+    d = tab["diagrams", 5]
+    fig.text(0.02, 0.01, f"Same 40 users × 58 option sets for the model curves. Dashed: no thinking. Thinking budget 8,192 tokens,\n"
+             f"{100 * cut:.0f} % of thoughts cut off. Round 5, diagrams: thinking {float(d['thinking_8192_vs_without_thinking_pp']):+.1f} pp "
+             f"[{float(d['thinking_8192_vs_without_thinking_bootstrap_low_pp']):.1f}, {float(d['thinking_8192_vs_without_thinking_bootstrap_high_pp']):.1f}]; "
+             f"vs. text {float(d['thinking_8192_vs_text_pp']):+.1f} pp [{float(d['thinking_8192_vs_text_bootstrap_low_pp']):.1f}, "
+             f"{float(d['thinking_8192_vs_text_bootstrap_high_pp']):.1f}].", fontsize=9, color=MUTED)
+    fig.tight_layout(rect=(0, 0.07, 1, 1))
+    fig.savefig("figures/slide_thinking_diagrams_qwen3.5-9b.png", dpi=200)

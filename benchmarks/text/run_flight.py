@@ -15,7 +15,8 @@ because greedy thinking tends to loop until the budget runs out. --think-greedy 
 
 --format shows each offer as a PNG card instead of text (ocr, diagrams, diagrams-noise); everything else, including the
 wording around the offer, is unchanged. The cards come from generate_ocr_cards.py / generate_diagram_cards.py in the
-repository root (--cards, default <repo>/data/generated). One run covers one format. Not available with --thinking.
+repository root (--cards, default <repo>/data/generated). One run covers one format. With --thinking the cards go to vLLM
+next to the token ids (max_model_len must cover budget + CARD_TOKENS per card).
 
 --prompt changes the feedback wording. In the paper's wording ("I prefer Flight 2.") the feedback opens the message
 with the next offer, so "Flight 2" can be read as a flight of the new offer. clear numbers the offers ("Trip 3: Which
@@ -52,6 +53,7 @@ The old --out X.jsonl still works and writes X.jsonl, X.raw.jsonl.gz, X.stats.js
 
 import argparse
 import datetime
+import functools
 import gzip
 import hashlib
 import shutil
@@ -64,6 +66,7 @@ import statistics
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import unquote, urlparse
 
 INTRO = (
     "Help me select the best flights for my trips. I have specific preferences for what I like and dislike in a "
@@ -92,6 +95,7 @@ THINK_SAMPLING = {
     "presence_penalty": 1.5,
 }
 # Appended before the close when the budget runs out (budget forcing as described in the Qwen3 model cards).
+CARD_TOKENS = 1400  # upper estimate of one card in prompt tokens (Qwen3.5: about 960, Qwen4: under 1,250)
 NUDGE = "\n\nConsidering the limited time, I have to give the solution based on the thinking directly now."
 FORMATS = ("text", "ocr", "diagrams", "diagrams-noise")
 PROMPTS = ("paper", "clear", "clear-details")
@@ -622,41 +626,45 @@ def make_generate(args, engine):
             return SamplingParams(**answer_kw)
         return [SamplingParams(**answer_kw, seed=gen_seed + 10_000_000 + i) for i in range(n)]
 
+    tok = llm.get_tokenizer()
+
+    @functools.lru_cache(maxsize=None)  # at most 3,220 distinct cards, each used in many prompts
+    def open_card(path):
+        from PIL import Image
+
+        return Image.open(path).convert("RGB")
+
+    def render(conv):
+        """(prompt text up to the assistant turn, the cards it shows). The cards are handed to vLLM next to the token
+        ids, the way its own Qwen4 chat renderer does (vllm/renderers/qwen4.py); vLLM rejects a prompt whose image
+        placeholders don't match the images, so a wrong layout fails loudly instead of scoring nonsense."""
+        cards, messages = [], []
+        for m in conv:
+            if isinstance(m["content"], list):
+                parts = []
+                for part in m["content"]:
+                    if part["type"] == "image_url":
+                        cards.append(open_card(unquote(urlparse(part["image_url"]["url"]).path)))
+                        part = {"type": "image"}
+                    parts.append(part)
+                m = {**m, "content": parts}
+            messages.append(m)
+        return tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True, **kw), cards
+
+    def with_cards(prompt, cards):
+        return {**prompt, "multi_modal_data": {"image": cards}} if cards else prompt
+
+    def progress(done, total):
+        if images:  # a chunk of thoughts takes minutes, so every chunk is reported
+            print(f"  {datetime.datetime.now().strftime('%H:%M:%S')} {done}/{total} prompts", flush=True)
+
     if not args.thinking and args.prefill_ids:
         # For models whose chat encoder refuses to continue a pre-filled assistant message (Qwen4): render the
         # conversation up to the assistant turn, append the pre-fill as tokens and generate from there. Same
-        # tokenizer calls as the thinking path below. For image formats the cards are handed to vLLM next to the
-        # tokens, the way its own Qwen4 chat renderer does (vllm/renderers/qwen4.py); vLLM rejects a prompt whose
-        # image placeholders don't match the images, so a wrong layout fails loudly instead of scoring nonsense.
-        from urllib.parse import unquote, urlparse
-
-        import functools
-
-        tok = llm.get_tokenizer()
-
-        @functools.lru_cache(maxsize=None)  # at most 3,220 distinct cards, each used in many prompts
-        def open_card(path):
-            from PIL import Image
-
-            return Image.open(path).convert("RGB")
-
+        # tokenizer calls as the thinking path below.
         def to_prompt(conv):
-            cards, messages = [], []
-            for m in conv:
-                if isinstance(m["content"], list):
-                    parts = []
-                    for part in m["content"]:
-                        if part["type"] == "image_url":
-                            cards.append(open_card(unquote(urlparse(part["image_url"]["url"]).path)))
-                            part = {"type": "image"}
-                        parts.append(part)
-                    m = {**m, "content": parts}
-                messages.append(m)
-            text = tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True, **kw) + PREFILL
-            prompt = {"prompt_token_ids": tok.encode(text, add_special_tokens=False)}
-            if cards:
-                prompt["multi_modal_data"] = {"image": cards}
-            return prompt
+            text, cards = render(conv)
+            return with_cards({"prompt_token_ids": tok.encode(text + PREFILL, add_special_tokens=False)}, cards)
 
         def prefilled(convs):
             sps = answer_sps(len(convs))  # seeds are numbered over the whole call, not per chunk
@@ -718,18 +726,12 @@ def make_generate(args, engine):
     def ids(text):  # the chat template already contains BOS where a model needs it
         return tok.encode(text, add_special_tokens=False)
 
-    def generate(convs):
-        prompts = [
-            ids(
-                tok.apply_chat_template(
-                    c, tokenize=False, add_generation_prompt=True, **kw
-                )
-            )
-            for c in convs
-        ]
-        room = [
-            args.max_model_len - len(x) - 64 for x in prompts
-        ]  # 64: nudge + close + pre-fill + answer
+    def think_chunk(convs, first, sps):
+        rendered = [render(c) for c in convs]
+        prompts = [ids(text) for text, _ in rendered]
+        # 64: nudge + close + pre-fill + answer. ponytail: a card's size in tokens is only known to vLLM, so
+        # CARD_TOKENS is an upper estimate; a larger card makes vLLM reject the prompt, then raise it.
+        room = [args.max_model_len - len(x) - CARD_TOKENS * len(cards) - 64 for x, (_, cards) in zip(prompts, rendered)]
         if min(room) < args.think_budget:
             print(
                 f"warning: longest prompt has {max(map(len, prompts))} tokens, leaving only {min(room)} "
@@ -737,20 +739,20 @@ def make_generate(args, engine):
                 flush=True,
             )
         think = llm.generate(
-            [{"prompt_token_ids": x} for x in prompts],
+            [with_cards({"prompt_token_ids": x}, cards) for x, (_, cards) in zip(prompts, rendered)],
             [
                 SamplingParams(
                     **sampling,
-                    seed=gen_seed + i,  # reproducible, and different for repeats of the same prompt
+                    seed=gen_seed + first + i,  # reproducible, and different for repeats of the same prompt
                     max_tokens=max(1, min(args.think_budget, r)),
                     stop_token_ids=[end_id],
                 )
                 for i, r in enumerate(room)
             ],
-            use_tqdm=True,
+            use_tqdm=not images,
         )
         heads, cont, cuts, lens = [], [], [], []
-        for x, o in zip(prompts, think):
+        for x, (_, cards), o in zip(prompts, rendered, think):
             out = o.outputs[0]
             thought = list(out.token_ids)
             if thought and thought[-1] == end_id:
@@ -759,13 +761,24 @@ def make_generate(args, engine):
             lens.append(len(thought))
             suffix = (NUDGE if cut else "") + close + PREFILL
             heads.append(out.text.split(end)[0] + suffix)
-            cont.append({"prompt_token_ids": x + thought + ids(suffix)})
+            cont.append(with_cards({"prompt_token_ids": x + thought + ids(suffix)}, cards))
             cuts.append(cut)
-        answers = llm.generate(cont, answer_sps(len(cont)), use_tqdm=True)
+        answers = llm.generate(cont, sps, use_tqdm=not images)
         return [
             (h + o.outputs[0].text, c, n)
             for h, o, c, n in zip(heads, answers, cuts, lens)
         ]
+
+    def generate(convs):
+        sps = answer_sps(len(convs))  # seeds are numbered over the whole call, not per chunk
+        # Image prompts go in chunks (--image-chunk), so the processed cards of a whole round never sit in memory
+        # at once; each chunk waits for its longest thought.
+        step = args.image_chunk if images else max(len(convs), 1)
+        res = []
+        for i in range(0, len(convs), step):
+            res += think_chunk(convs[i : i + step], i, sps[i : i + step] if isinstance(sps, list) else sps)
+            progress(min(i + step, len(convs)), len(convs))
+        return res
 
     return generate
 
@@ -805,8 +818,6 @@ def main():
     args = parse_args()
     if args.out and (args.run_dir or args.tag):
         p.error("--out (legacy) can't be combined with --run-dir/--tag")
-    if args.thinking and args.format != "text":
-        p.error("--thinking works on token ids and can't carry images; use --format text")
     if args.prompt == "clear-details" and args.format != "text":
         p.error("--prompt clear-details would describe the chosen flight in words; use --prompt clear with images")
     # On the cluster, cards are copied to the node's local disk as they are needed (removed when the job ends).
