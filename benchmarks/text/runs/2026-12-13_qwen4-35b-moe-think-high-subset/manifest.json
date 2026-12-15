@@ -1,0 +1,241 @@
+{
+  "note": "Qwen4-35B-A3B thinking, reasoning_effort high, 174x58 subset, rounds 0 and 5",
+  "config": {
+    "path": "configs/qwen4-35b-moe-think-high-subset.yaml",
+    "sha256": "9542772a016846e2981b8f8c2e81b0e49b3f1e2a9673cb7fcbd7fdc15c9ca133",
+    "values": {
+      "model": "Qwen/Qwen4-35B-A3B",
+      "note": "Qwen4-35B-A3B thinking, reasoning_effort high, 174x58 subset, rounds 0 and 5",
+      "thinking": true,
+      "chat_template_kwargs": {
+        "reasoning_effort": "high"
+      },
+      "think_budget": 16384,
+      "think_sampling": {
+        "temperature": 1.0,
+        "top_p": 0.95,
+        "top_k": 20,
+        "min_p": 0.0,
+        "presence_penalty": 0.0,
+        "repetition_penalty": 1.0
+      },
+      "answer_sampling": {
+        "temperature": 0
+      },
+      "trust_remote_code": true,
+      "max_model_len": 20480,
+      "tp": 2,
+      "n_users": 174,
+      "n_sets": 58,
+      "seed": 0,
+      "eval_n_obs": [
+        0,
+        5
+      ],
+      "slurm": {
+        "gres": "gpu:2",
+        "mem": "128G",
+        "time": "24:00:00"
+      }
+    }
+  },
+  "model": "Qwen/Qwen4-35B-A3B",
+  "format": "text",
+  "prompt": "paper",
+  "cards_manifest_sha256": null,
+  "revision": "c93e56b88723044caa5fb44d752795e41f7a0cc8",
+  "trust_remote_code": true,
+  "prefill_ids": false,
+  "image_chunk": null,
+  "dtype": "bfloat16",
+  "thinking": true,
+  "think_budget": 16384,
+  "think_sampling": {
+    "temperature": 1.0,
+    "top_p": 0.95,
+    "top_k": 20,
+    "min_p": 0.0,
+    "presence_penalty": 0.0,
+    "repetition_penalty": 1.0
+  },
+  "think_close": "\n</think>\n\n",
+  "think_nudge": "\n\nConsidering the limited time, I have to give the solution based on the thinking directly now.",
+  "samples_per_prompt": 50,
+  "prefill": "The best option is Flight",
+  "system_prompt": null,
+  "chat_template_kwargs": {
+    "enable_thinking": true,
+    "reasoning_effort": "high"
+  },
+  "chat_template_sha256": null,
+  "sampling": {
+    "temperature": 0,
+    "max_tokens": 4,
+    "stop": [
+      "."
+    ],
+    "include_stop_str_in_output": true
+  },
+  "context": 20480,
+  "tensor_parallel_size": 2,
+  "enable_prefix_caching": true,
+  "mamba_cache_mode": null,
+  "seed": 0,
+  "n_sets": 58,
+  "n_obs": [
+    0,
+    5
+  ],
+  "dry_run": false,
+  "dataset_sha256": {
+    "data/eval/interaction/flight.jsonl": "fdf227e96fe1871107f781b936d3e31a65a1caa5ab152d02e876f28eca57427d",
+    "data/eval/heldout/flight.json": "efd701e489f037321fa64cbf94131d2e0b93c6bc013643f25624c892fb1b49a0"
+  },
+  "reference_commit": "b8017569238eb13172102e88d809693277089553",
+  "git_dirty": false,
+  "runner_sha256": "a5e32b24cc3522d1857432c89469bb7ff2aa518f1a921fea139895af32036911",
+  "versions": {
+    "python": "3.11.18",
+    "vllm": "0.35.0rc1.dev683+g6f5c73c62",
+    "torch": "2.14.0+cu132",
+    "transformers": "5.27.0"
+  },
+  "status": "complete",
+  "run_id": "2026-12-13_qwen4-35b-moe-think-high-subset",
+  "shard": null,
+  "merged_from": [
+    "2026-12-13_qwen4-35b-moe-think-high-subset-shard00of4",
+    "2026-12-13_qwen4-35b-moe-think-high-subset-shard01of4",
+    "2026-12-13_qwen4-35b-moe-think-high-subset-shard02of4",
+    "2026-12-13_qwen4-35b-moe-think-high-subset-shard03of4"
+  ],
+  "reference_commits": [
+    "b8017569238eb13172102e88d809693277089553"
+  ],
+  "n_users": 174,
+  "start": "2026-12-13T14:42:47+01:00",
+  "end": "2026-12-13T17:38:57+01:00",
+  "gpu_hours": 22.44,
+  "hardware": {
+    "host": [
+      "gpu01"
+    ],
+    "gpus": [
+      "NVIDIA L40S",
+      "NVIDIA L40S"
+    ],
+    "slurm_job_id": [
+      "364133",
+      "364134",
+      "364135",
+      "364132"
+    ],
+    "slurm_partition": "L40s"
+  },
+  "argv": [
+    "run_flight.py",
+    "--config",
+    "configs/qwen4-35b-moe-think-high-subset.yaml",
+    "--shard",
+    "0/4"
+  ],
+  "outcome": {
+    "eval": {
+      "0": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": {
+          "mean": 527.3783194609591,
+          "p50": 441,
+          "p95": 1158,
+          "max": 6951,
+          "n": 10092
+        },
+        "accuracy": 0.2907253269916766
+      },
+      "5": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.024673008323424495,
+        "think_tokens": {
+          "mean": 3030.902893380896,
+          "p50": 1723,
+          "p95": 11216,
+          "max": 16384,
+          "n": 10092
+        },
+        "accuracy": 0.5902695204122077
+      }
+    },
+    "interaction": {
+      "1": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": {
+          "mean": 528.6781609195402,
+          "p50": 439,
+          "p95": 1053,
+          "max": 2252,
+          "n": 174
+        }
+      },
+      "2": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": {
+          "mean": 978.4540229885057,
+          "p50": 605,
+          "p95": 3767,
+          "max": 10965,
+          "n": 174
+        }
+      },
+      "3": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": {
+          "mean": 1385.3505747126437,
+          "p50": 729,
+          "p95": 5420,
+          "max": 8502,
+          "n": 174
+        }
+      },
+      "4": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.017241379310344827,
+        "think_tokens": {
+          "mean": 2384.2758620689656,
+          "p50": 1159,
+          "p95": 9308,
+          "max": 16384,
+          "n": 174
+        }
+      },
+      "5": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.005747126436781609,
+        "think_tokens": {
+          "mean": 2308.9712643678163,
+          "p50": 1480,
+          "p95": 8248,
+          "max": 16384,
+          "n": 174
+        }
+      }
+    }
+  },
+  "files": {
+    "predictions": {
+      "path": "/mnt/beegfs/hdd/mirror/home/jt28tafu/Bayesian-VLMs-new/benchmarks/text/runs/2026-12-13_qwen4-35b-moe-think-high-subset/predictions.jsonl.gz",
+      "host": "mgmt01cluster.mai.informatik.tu-darmstadt.de",
+      "bytes": 59353,
+      "sha256": "af3740f62ac6caa499f0b4dd63244aa17fe4357b88291f341be3c23b264f5452"
+    },
+    "raw": {
+      "path": "/mnt/beegfs/hdd/mirror/home/jt28tafu/Bayesian-VLMs-new/benchmarks/text/runs/2026-12-13_qwen4-35b-moe-think-high-subset/raw.jsonl.gz",
+      "host": "mgmt01cluster.mai.informatik.tu-darmstadt.de",
+      "bytes": 27435063,
+      "sha256": "8512f081160c0bf6d24faa5d7e072615ce412bf20b3df93a84a48e4b05443fd6"
+    }
+  }
+}

@@ -1,0 +1,142 @@
+{
+  "run_id": "2026-11-12_qwen2.5-7b",
+  "status": "complete",
+  "backfilled": true,
+  "note": "",
+  "argv": [
+    "run_flight.py",
+    "--model",
+    "Qwen/Qwen2.5-7B-Instruct",
+    "--out",
+    "results/flight_qwen2.5-7b.jsonl"
+  ],
+  "model": "Qwen/Qwen2.5-7B-Instruct",
+  "revision": "main (branch at run time, sha not recorded)",
+  "dtype": "bfloat16",
+  "thinking": false,
+  "think_budget": null,
+  "think_sampling": null,
+  "think_close": null,
+  "think_nudge": null,
+  "samples_per_prompt": 1,
+  "prefill": "The best option is Flight",
+  "system_prompt": null,
+  "chat_template_kwargs": {
+    "enable_thinking": false
+  },
+  "chat_template_sha256": null,
+  "sampling": {
+    "temperature": 0,
+    "max_tokens": 4,
+    "stop": [
+      "."
+    ],
+    "include_stop_str_in_output": true
+  },
+  "context": 8192,
+  "tensor_parallel_size": 1,
+  "enable_prefix_caching": true,
+  "mamba_cache_mode": null,
+  "seed": 0,
+  "n_users": 624,
+  "n_sets": 100,
+  "n_obs": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "dry_run": false,
+  "dataset_sha256": {
+    "data/eval/interaction/flight.jsonl": "fdf227e96fe1871107f781b936d3e31a65a1caa5ab152d02e876f28eca57427d",
+    "data/eval/heldout/flight.json": "efd701e489f037321fa64cbf94131d2e0b93c6bc013643f25624c892fb1b49a0"
+  },
+  "reference_commit": "efaed6d",
+  "git_dirty": null,
+  "runner_sha256": "c2c044e49f01ca510409fbca6f1ad17af4bd3c297aca19fb640339a27b74bbc0",
+  "versions": {
+    "python": "3.11 (conda env bayes-bench)",
+    "vllm": "0.33.0",
+    "torch": null,
+    "transformers": null
+  },
+  "hardware": {
+    "host": null,
+    "gpus": [
+      "NVIDIA L40S"
+    ],
+    "slurm_job_id": "323944",
+    "slurm_partition": "L40s"
+  },
+  "start": "2026-11-12T18:01:57",
+  "end": "2026-11-12T18:54:05",
+  "files": {
+    "predictions": {
+      "path": "committed: runs/2026-11-12_qwen2.5-7b/predictions.jsonl.gz",
+      "bytes": 996780,
+      "sha256": "661834964d030782b22cf7a35523de4022c72ab6d2d7db18138643f482d157a5"
+    },
+    "raw": {
+      "path": "git: efaed6d:benchmarks/text/results/flight_qwen2.5-7b.raw.jsonl (removed from the tree in 28c8c33)"
+    }
+  },
+  "unknown": [
+    "revision sha",
+    "torch/transformers versions",
+    "host",
+    "argv (reconstructed from README usage, matches log)",
+    "git_dirty"
+  ],
+  "evidence": [
+    "slurm.out: vLLM 0.33.0 non-default args {max_model_len: 8192, enable_prefix_caching: True, model: Qwen/Qwen2.5-7B-Instruct}, dtype bfloat16, seed 0, 1 GPU",
+    "run_flight.py at efaed6d defaults max_model_len 8192 and has no mamba_cache_mode, matching the log; committed together with the results on 2026-11-13",
+    "times are cluster local time from slurm.out, timezone not logged"
+  ],
+  "outcome": {
+    "eval": {
+      "0": {
+        "parse_fail": 0.0,
+        "accuracy": 0.3462980769230769
+      },
+      "1": {
+        "parse_fail": 0.0,
+        "accuracy": 0.3585096153846154
+      },
+      "2": {
+        "parse_fail": 0.0,
+        "accuracy": 0.358349358974359
+      },
+      "3": {
+        "parse_fail": 0.0,
+        "accuracy": 0.3632852564102564
+      },
+      "4": {
+        "parse_fail": 0.0,
+        "accuracy": 0.35713141025641026
+      },
+      "5": {
+        "parse_fail": 0.0,
+        "accuracy": 0.35907051282051283
+      }
+    },
+    "interaction": {
+      "1": {
+        "parse_fail": 0.0
+      },
+      "2": {
+        "parse_fail": 0.0
+      },
+      "3": {
+        "parse_fail": 0.0
+      },
+      "4": {
+        "parse_fail": 0.0
+      },
+      "5": {
+        "parse_fail": 0.0
+      }
+    }
+  }
+}

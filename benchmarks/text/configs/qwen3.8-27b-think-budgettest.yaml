@@ -1,0 +1,26 @@
+# Budget test: how many thinking tokens does Qwen3.8-27B use per answer, and how does that grow with the
+# conversation? A budget large enough that almost nothing is cut off, on a small subset, n_obs 0 and 5.
+# Read stats.json -> eval.<n>.think_tokens (p50/p95/max) and think_truncated, then pick the budget and
+# subset size for the real thinking run (plot_sampling.py).
+model: Qwen/Qwen3.8-27B
+note: Thinking budget test, 30x10 subset, budget 32768
+thinking: true
+think_budget: 32768
+think_sampling:
+  temperature: 1.0
+  top_p: 0.95
+  top_k: 20
+  min_p: 0.0
+  presence_penalty: 0.0
+  repetition_penalty: 1.0
+answer_sampling:      # the flight number after the thought: greedy, as in all other runs
+  temperature: 0
+max_model_len: 40960  # longest prompt (n_obs=5, a few thousand tokens) + think budget
+tp: 2
+n_users: 30
+n_sets: 10
+eval_n_obs: [0, 5]
+seed: 0
+slurm:
+  gres: gpu:2
+  time: "24:00:00"

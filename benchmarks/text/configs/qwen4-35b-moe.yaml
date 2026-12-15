@@ -1,0 +1,30 @@
+# Qwen4-35B-A3B (MoE, 3B active parameters, vision-language), thinking off, full benchmark, greedy answer (same
+# decoding as every reference run and the paper). The large Qwen model of the lineup, in place of Qwen3.8-27B.
+# From the model card and the vLLM recipe (recipes.vllm.ai/Qwen/Qwen4-35B-A3B) as read on 2026-12-09, repo sha
+# c93e56b88723044caa5fb44d752795e41f7a0cc8:
+# - Needs vLLM >= 0.36.0, on that date only available as a nightly wheel. The bayes-bench env of the earlier runs
+#   has 0.33.0, so this model needs its own env; the manifest records the version. Launch with
+#   BENCH_ENV=<that env> python launch.py configs/qwen4-35b-moe.yaml
+# - Needs trust_remote_code (the recipe serves it with --trust-remote-code).
+# - Thinking is ON by default. The runner's enable_thinking=False switches it off (card: equivalent to
+#   reasoning_effort "off"); check in the first test that raw.jsonl.gz contains no thoughts.
+# - bf16 weights: 72.7 GB on the GPUs plus a 41 GB n-gram table that vLLM keeps in host RAM by default, hence two
+#   L40S and mem 128G. The recipe only shows one large GPU (tensor parallel 1); tp 2 is not confirmed for this model.
+#   If it fails: Qwen/Qwen4-35B-A3B-FP8 (39.7 GB) fits one L40S, but is not the full-precision checkpoint.
+# - The recipe warns that the first start can take longer than vLLM's 600 s engine timeout; if the job dies there,
+#   export VLLM_ENGINE_READY_TIMEOUT_S=3600 before launching.
+# - Card sampling without thinking (not used here, see qwen3.8-27b-cardsampling.yaml for how to apply it):
+#   temperature 0.7, top_p 0.8, top_k 20, min_p 0.0, presence_penalty 1.5, repetition_penalty 1.0.
+model: Qwen/Qwen4-35B-A3B
+note: Qwen4-35B-A3B MoE, full benchmark, thinking off, greedy answer
+thinking: false
+trust_remote_code: true
+prefill_ids: true     # vLLM's Qwen4 chat encoder refuses to continue a pre-filled answer
+answer_sampling:
+  temperature: 0      # greedy
+max_model_len: 8192   # enough for text (about 1k tokens at n_obs=5); check prompt lengths before an image run
+tp: 2
+slurm:
+  gres: gpu:2
+  mem: 128G           # 41 GB n-gram table in host RAM + runtime
+  time: "24:00:00"    # safe for image formats and shards too (text alone: 3.5 h); a job that hits the limit cannot be resumed

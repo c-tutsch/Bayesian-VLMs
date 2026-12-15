@@ -1,0 +1,169 @@
+{
+  "status": "complete",
+  "note": "Gemma 4 26B MoE, full benchmark, thinking off",
+  "argv": [
+    "run_flight.py",
+    "--config",
+    "configs/gemma4-26b-moe.yaml"
+  ],
+  "config": {
+    "path": "configs/gemma4-26b-moe.yaml",
+    "sha256": "f862608538c86f0fd9c71ed9f2c21fd7fb13f58f719fb1e229fadcd5ea961bdc",
+    "values": {
+      "model": "google/gemma-4-26B-A4B-it",
+      "note": "Gemma 4 26B MoE, full benchmark, thinking off",
+      "thinking": false,
+      "max_model_len": 8192,
+      "tp": 2,
+      "slurm": {
+        "gres": "gpu:2",
+        "time": "04:00:00"
+      }
+    }
+  },
+  "model": "google/gemma-4-26B-A4B-it",
+  "revision": "4d7ae4984b7db7de8f8457170b3f1a419ee76d52",
+  "dtype": "bfloat16",
+  "thinking": false,
+  "think_budget": null,
+  "think_sampling": null,
+  "think_close": null,
+  "think_nudge": null,
+  "samples_per_prompt": 1,
+  "prefill": "The best option is Flight",
+  "system_prompt": null,
+  "chat_template_kwargs": {
+    "enable_thinking": false
+  },
+  "chat_template_sha256": "ae53464bf3be25802b3a5b37def7fd89667067d7577049b3b2d74c4d8de4c6d4",
+  "sampling": {
+    "temperature": 0,
+    "max_tokens": 4,
+    "stop": [
+      "."
+    ],
+    "include_stop_str_in_output": true
+  },
+  "context": 8192,
+  "tensor_parallel_size": 2,
+  "enable_prefix_caching": true,
+  "mamba_cache_mode": "align",
+  "seed": 0,
+  "n_users": 624,
+  "n_sets": 100,
+  "n_obs": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "dry_run": false,
+  "dataset_sha256": {
+    "data/eval/interaction/flight.jsonl": "fdf227e96fe1871107f781b936d3e31a65a1caa5ab152d02e876f28eca57427d",
+    "data/eval/heldout/flight.json": "efd701e489f037321fa64cbf94131d2e0b93c6bc013643f25624c892fb1b49a0"
+  },
+  "reference_commit": "b77df9096252cac4cba09e273f6bb4840318307a",
+  "git_dirty": false,
+  "runner_sha256": "8497f23121d99924231828c437b418928955e2d740ed59c93ed7a163e9775df9",
+  "versions": {
+    "python": "3.11.18",
+    "vllm": "0.33.0",
+    "torch": "2.14.0",
+    "transformers": "5.20.2"
+  },
+  "hardware": {
+    "host": "gpu09",
+    "gpus": [
+      "NVIDIA L40S",
+      "NVIDIA L40S"
+    ],
+    "slurm_job_id": "355547",
+    "slurm_partition": "L40s"
+  },
+  "start": "2026-12-08T14:04:07+01:00",
+  "end": "2026-12-08T14:41:18+01:00",
+  "run_id": "2026-12-08_gemma4-26b-moe",
+  "outcome": {
+    "eval": {
+      "0": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": null,
+        "accuracy": 0.34232371794871796
+      },
+      "1": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": null,
+        "accuracy": 0.40134615384615385
+      },
+      "2": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": null,
+        "accuracy": 0.43431089743589746
+      },
+      "3": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": null,
+        "accuracy": 0.4462820512820513
+      },
+      "4": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": null,
+        "accuracy": 0.44604166666666667
+      },
+      "5": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": null,
+        "accuracy": 0.45213141025641024
+      }
+    },
+    "interaction": {
+      "1": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": null
+      },
+      "2": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": null
+      },
+      "3": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": null
+      },
+      "4": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": null
+      },
+      "5": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0,
+        "think_tokens": null
+      }
+    }
+  },
+  "files": {
+    "predictions": {
+      "path": "/mnt/beegfs/hdd/mirror/home/jt28tafu/Bayesian-VLMs-new/benchmarks/text/runs/2026-12-08_gemma4-26b-moe/predictions.jsonl.gz",
+      "host": "gpu09",
+      "bytes": 997642,
+      "sha256": "73a3e7d3c0758e2ca27f8604d4b965c2588173d9e1a54a306223ef44827eec21"
+    },
+    "raw": {
+      "path": "/mnt/beegfs/hdd/mirror/home/jt28tafu/Bayesian-VLMs-new/benchmarks/text/runs/2026-12-08_gemma4-26b-moe/raw.jsonl.gz",
+      "host": "gpu09",
+      "bytes": 1159058,
+      "sha256": "ce3db8244ea9d329a3bac7ab1c4682cc024bee10a4e454f5c9ce7893875a5bd9"
+    }
+  }
+}

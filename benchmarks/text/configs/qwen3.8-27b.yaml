@@ -1,0 +1,16 @@
+# Qwen3.8-27B without thinking, full benchmark, greedy answer (same decoding as every reference run and the paper).
+# The model card's non-thinking settings are in qwen3.8-27b-cardsampling.yaml. With greedy decoding and a
+# one-token answer they would change nothing except the temperature: top_p/top_k/min_p never change the most
+# likely token, presence_penalty only counts tokens the model has already generated (none before the first),
+# and repetition_penalty 1.0 is "off".
+# Check that the run currently on the cluster used these settings.
+model: Qwen/Qwen3.8-27B
+note: Qwen3.8-27B, full benchmark, thinking off, greedy answer
+thinking: false
+answer_sampling:
+  temperature: 0      # greedy
+max_model_len: 8192
+tp: 2                 # ~54 GB of bf16 weights: two L40S
+slurm:
+  gres: gpu:2
+  time: "06:00:00"

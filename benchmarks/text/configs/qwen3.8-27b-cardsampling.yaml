@@ -1,0 +1,20 @@
+# Qwen3.8-27B without thinking, answer sampled with the model card's non-thinking settings instead of greedy.
+# Not directly comparable with the greedy reference runs: the answer becomes a random draw from the model's
+# distribution over Flight 1/2/3, so accuracy reflects the model's average belief rather than its top choice.
+# n_obs=0 prompts are identical for all users, so they are sampled 50 times each (SAMPLES_PER_PROMPT).
+model: Qwen/Qwen3.8-27B
+note: Qwen3.8-27B, full benchmark, thinking off, model-card answer sampling
+thinking: false
+answer_sampling:      # Qwen3.8 model card, non-thinking mode
+  temperature: 0.7
+  top_p: 0.8
+  top_k: 20
+  min_p: 0.0
+  presence_penalty: 1.5
+  repetition_penalty: 1.0
+seed: 0
+max_model_len: 8192
+tp: 2
+slurm:
+  gres: gpu:2
+  time: "06:00:00"

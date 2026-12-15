@@ -1,0 +1,144 @@
+{
+  "run_id": "2026-11-16_qwen3.5-9b",
+  "status": "complete",
+  "backfilled": true,
+  "note": "",
+  "argv": [
+    "run_flight.py",
+    "--model",
+    "Qwen/Qwen3.5-9B",
+    "--out",
+    "results/flight_qwen3.5-9b.jsonl"
+  ],
+  "model": "Qwen/Qwen3.5-9B",
+  "revision": "main (sha not recorded; Julius's run on ~2026-11-22 resolved c202236235762e1c871ad0ccb60c8ee5ba337b9a)",
+  "dtype": null,
+  "thinking": false,
+  "think_budget": null,
+  "think_sampling": null,
+  "think_close": null,
+  "think_nudge": null,
+  "samples_per_prompt": 1,
+  "prefill": "The best option is Flight",
+  "system_prompt": null,
+  "chat_template_kwargs": {
+    "enable_thinking": false
+  },
+  "chat_template_sha256": null,
+  "sampling": {
+    "temperature": 0,
+    "max_tokens": 4,
+    "stop": [
+      "."
+    ],
+    "include_stop_str_in_output": true
+  },
+  "context": 8192,
+  "tensor_parallel_size": 1,
+  "enable_prefix_caching": true,
+  "mamba_cache_mode": "align",
+  "seed": 0,
+  "n_users": 624,
+  "n_sets": 100,
+  "n_obs": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "dry_run": false,
+  "dataset_sha256": {
+    "data/eval/interaction/flight.jsonl": "fdf227e96fe1871107f781b936d3e31a65a1caa5ab152d02e876f28eca57427d",
+    "data/eval/heldout/flight.json": "efd701e489f037321fa64cbf94131d2e0b93c6bc013643f25624c892fb1b49a0"
+  },
+  "reference_commit": "dbacc92",
+  "git_dirty": null,
+  "runner_sha256": "631b04143ae67b2b043f38e17e99932d5598dbfc6508e63c43c6cf84cde21f4c",
+  "versions": {
+    "python": "3.11 (conda env bayes-bench)",
+    "vllm": null,
+    "torch": null,
+    "transformers": null
+  },
+  "hardware": {
+    "host": null,
+    "gpus": null,
+    "slurm_job_id": null,
+    "slurm_partition": "L40s"
+  },
+  "start": null,
+  "end": "before 2026-11-16T11:55+01:00 (commit 9128b3f)",
+  "files": {
+    "predictions": {
+      "path": "committed: runs/2026-11-16_qwen3.5-9b/predictions.jsonl.gz",
+      "bytes": 1003236,
+      "sha256": "6479606e907e92612130d4c8aab376ecb0eddaf313c3b3ae02b108fd7064ebd1"
+    },
+    "raw": {
+      "path": null,
+      "note": "not committed (gitignored); may still be on the cluster as results/flight_qwen3.5-9b.raw.jsonl"
+    }
+  },
+  "unknown": [
+    "start date (folder named after the commit date)",
+    "revision sha",
+    "vLLM/torch/transformers versions",
+    "dtype (bf16 by default)",
+    "GPU count/type, host, SLURM job id",
+    "runtime",
+    "raw answers",
+    "git_dirty"
+  ],
+  "evidence": [
+    "run_flight.py at dbacc92 ('fix: run_flight.py crashing on qwen3.5') adds mamba_cache_mode='align', default max_model_len 8192, passes chat_template_kwargs enable_thinking=False",
+    "results committed in 9128b3f on 2026-11-16; stats.json has the pre-thinking format (no seed/think fields)",
+    "Jens confirmed thinking was off (greedy thinking would have looped and taken far longer)"
+  ],
+  "outcome": {
+    "eval": {
+      "0": {
+        "parse_fail": 0.0,
+        "accuracy": 0.3390224358974359
+      },
+      "1": {
+        "parse_fail": 0.0,
+        "accuracy": 0.3668429487179487
+      },
+      "2": {
+        "parse_fail": 0.0,
+        "accuracy": 0.38341346153846156
+      },
+      "3": {
+        "parse_fail": 0.0,
+        "accuracy": 0.3904647435897436
+      },
+      "4": {
+        "parse_fail": 0.0,
+        "accuracy": 0.4007532051282051
+      },
+      "5": {
+        "parse_fail": 0.0,
+        "accuracy": 0.4029647435897436
+      }
+    },
+    "interaction": {
+      "1": {
+        "parse_fail": 0.0
+      },
+      "2": {
+        "parse_fail": 0.0
+      },
+      "3": {
+        "parse_fail": 0.0
+      },
+      "4": {
+        "parse_fail": 0.0
+      },
+      "5": {
+        "parse_fail": 0.0
+      }
+    }
+  }
+}
