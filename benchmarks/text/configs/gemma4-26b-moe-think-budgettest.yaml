@@ -1,0 +1,20 @@
+# Gemma 4 26B MoE thinking budget test, same design as configs/qwen3.8-27b-think-budgettest.yaml.
+# run_flight.py recognises Gemma 4's end-of-thought tag (<channel|>); enable_thinking is passed to the
+# chat template, check that Gemma's template uses that variable name.
+model: google/gemma-4-26B-A4B-it
+note: Gemma 4 26B MoE thinking budget test, 30x10 subset, budget 32768
+thinking: true
+think_budget: 32768
+think_sampling:
+  temperature: 1.0
+  top_p: 0.95
+  top_k: 64
+max_model_len: 40960
+tp: 2
+n_users: 30
+n_sets: 10
+eval_n_obs: [0, 5]
+seed: 0
+slurm:
+  gres: gpu:2
+  time: "24:00:00"

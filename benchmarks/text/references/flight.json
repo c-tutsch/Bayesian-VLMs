@@ -1,0 +1,14 @@
+{
+  "_comment": "Reference curves for the 4-feature flight task, read by make_report.py. Accuracies as fractions, keys are n_obs.",
+  "bayesian_assistant": {
+    "label": "Bayesian Assistant",
+    "values": {"0": 0.3333, "1": 0.5686, "2": 0.6688, "3": 0.7328, "4": 0.7780, "5": 0.8081},
+    "source": "Computed on data/eval (seed 0 data, 624 users x 100 sets) with the bayesian_reference module, branch eren-bvlm-9-bayesian-reference, commit e2c35ae, scripts/run_reference.py: expected success under uniform tie-breaking among the Bayesian candidates, mean over users (SE about 0.005). Matches the paper's Fig. G18 values of about 0.58 and 0.81 at n_obs 1 and 5."
+  },
+  "paper": {
+    "_comment": "Approximate values read from the figures of Qiu et al. 2026 (reading error 1-2 points), from bayesian_reference/docs/paper_approx_example.json. Keys are Hugging Face model ids, matched to the 'model' of each run.",
+    "Qwen/Qwen2.5-7B-Instruct": {"1": 0.37, "5": 0.37},
+    "Qwen/Qwen2.5-32B-Instruct": {"1": 0.42, "5": 0.49},
+    "bayesian_assistant": {"1": 0.58, "5": 0.81}
+  }
+}

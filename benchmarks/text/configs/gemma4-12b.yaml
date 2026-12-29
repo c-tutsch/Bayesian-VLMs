@@ -1,0 +1,8 @@
+# Gemma 4 12B (dense), thinking off, full benchmark. Dense counterpart to gemma4-26b-moe.yaml in the second model family.
+model: google/gemma-4-12B-it
+note: Gemma 4 12B, full benchmark, thinking off
+thinking: false
+max_model_len: 8192
+slurm:
+  gres: gpu:1         # ~24 GB of bf16 weights: fits one 48 GB L40S
+  time: "24:00:00"    # safe for image formats and shards too (text alone: 1.7 h); a job that hits the limit cannot be resumed

@@ -1,0 +1,9 @@
+# Larger paper-family model. Reproduces runs/2026-11-15_qwen2.5-32b.
+model: Qwen/Qwen2.5-32B-Instruct
+note: Larger Qwen2.5, full benchmark, no thinking
+thinking: false
+max_model_len: 8192
+tp: 2                 # 32B in bf16 does not fit one 48 GB L40S
+slurm:
+  gres: gpu:2
+  time: "04:00:00"    # ~2.5 h on two L40S

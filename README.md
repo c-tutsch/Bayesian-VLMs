@@ -239,3 +239,137 @@ The included four-feature evaluation artifact uses seed 0, whereas the paper
 reports multiple seeds. One heldout set also occurs in user 0's first observed
 round; we preserve this source fact. Preparing this archive alone is therefore
 not a complete reproduction of every paper result.
+
+### Ada four-format benchmark (BVLM-14)
+
+The Ada runner evaluates the official BF16 Qwen3.5-9B checkpoint with vLLM.
+It follows the interactive text reference at commit
+[9128b3f](https://github.com/c-tutsch/Bayesian-VLMs/tree/9128b3fc4ab31ac16972010eed8eff654d3c2fb7/benchmarks/text).
+For each format, the model recommends a flight in each history round and receives
+the same stored user choice as feedback. Its own previous answers remain in
+the conversation. Held-out queries branch off from that conversation. Their
+answers and labels stay out of the observed history.
+
+Use Python 3.12 on Ada. These commands create a private environment with the
+vLLM version used here. Generate or transfer the OCR, diagram and noise PNGs and
+their manifests, then run the benchmark from the repository root.
+
+~~~bash
+ENV="$HOME/bvlm14-ada-env"
+python3 -m venv --without-pip "$ENV"
+python3 -m pip --python "$ENV/bin/python" install pip 'vllm==0.34.0'
+export BVLM_PYTHON="$ENV/bin/python"
+export PATH="$ENV/bin:$PATH"
+~~~
+
+If a compute node reports that Python.h is missing, use the matching Python 3.12
+headers from the Ada login node. Export the include paths before calling sbatch
+so Slurm passes them through to the compiler.
+
+~~~bash
+HEADERS="$HOME/bvlm14-python-headers"
+mkdir -p "$HEADERS/x86_64-linux-gnu"
+cp -a /usr/include/python3.12 "$HEADERS/"
+cp -a /usr/include/x86_64-linux-gnu/python3.12 "$HEADERS/x86_64-linux-gnu/"
+export C_INCLUDE_PATH="$HEADERS/python3.12:$HEADERS"
+export CPLUS_INCLUDE_PATH="$C_INCLUDE_PATH"
+~~~
+
+Keep the model revision fixed across jobs. For a small pipeline check, the
+optional smoke test uses two users, two offers and three observation counts.
+
+~~~bash
+REV=c202236235762e1c871ad0ccb60c8ee5ba337b9a
+FULL=data/generated/bvlm-14-ada-qwen35-9b-bf16
+mkdir -p data/generated/ada-slurm
+
+# Optional smoke test
+sbatch --parsable --time=00:30:00 benchmarks/visual/run_flight_ada.sh \
+  --revision "$REV" --out data/generated/bvlm-14-ada-smoke
+~~~
+
+The full benchmark uses 32 shards with up to eight simultaneous GPU jobs.
+Adjust concurrency to the available resources. Preserve the shard count and
+settings when resubmitting a failed shard.
+
+~~~bash
+sbatch --parsable --time=04:00:00 --array=0-31%8 benchmarks/visual/run_flight_ada.sh \
+  --revision "$REV" --full --shards 32 --out "$FULL"
+~~~
+
+The full grid holds 624 users × 100 offers × 6 observation counts for each
+format. The completed Ada run includes 1,497,600 validated predictions across
+all four formats. Open the [metrics table](benchmarks/visual/results/ada-qwen35-9b-bf16/metrics.csv)
+or the [shareable plot and round-by-round table](benchmarks/visual/results/ada-qwen35-9b-bf16/comparison.png).
+
+Completed round files are checkpoints. Run the summarizer after all
+jobs finish. It verifies exact case coverage and creates one merged JSONL file
+per format for the team evaluator. The report contains the measured results
+for the four input formats from that run.
+
+~~~bash
+python3 benchmarks/visual/summarize_flight_ada.py --run "$FULL" \
+  --out benchmarks/visual/results/ada-qwen35-9b-bf16 --plot
+~~~
+
+Install matplotlib in the analysis environment for `--plot`. The report
+directory is part of the repository and holds the compact `metrics.csv`,
+`summary.json` and `accuracy.png`. The full report also generates
+`comparison.png` with a table of scores by round. The ignored run directory
+holds the logs, round checkpoints and merged predictions. Metrics use the
+stored held-out choice as the target. Unparseable responses stay in the
+denominator and are exported as `rec: null`. The merged files use the
+[BVLM-9 evaluator](https://github.com/c-tutsch/Bayesian-VLMs/tree/eren-bvlm-9-bayesian-reference/bayesian_reference)
+prediction schema.
+
+The optional smoke test and local runner
+(`python3 benchmarks/visual/run_flight_pair.py --help`) can be used to check
+the pipeline. Keep their outputs under `data/generated/`. Figures and metrics
+from `--dry-run` are synthetic.
+
+### Paired flight benchmark results
+
+All comparisons use matched users, held-out offers and observation counts
+within each row of this table. Accuracy is agreement with the recorded user
+choice. The published files contain summary metrics and case manifests.
+
+| Comparison | Profiles | Offers | Report |
+| --- | ---: | ---: | --- |
+| Qwen3.5-9B and Qwen3-VL-32B-Instruct, BF16 | 140 | 100 | [CSV](benchmarks/visual/results/ada-qwen3-vl-32b-bf16-140/paired-comparison.csv) |
+| Qwen3.5-9B BF16, Thinking off and 1,024 greedy Thinking tokens | 160 | 100 | [CSV](benchmarks/visual/results/ada-qwen35-9b-thinking-160/paired-comparison.csv) |
+| Qwen3.5-9B BF16, Thinking off, 1,024 greedy tokens and 8,192 sampled tokens | 40 | 58 | [CSV](benchmarks/visual/results/ada-qwen35-9b-thinking-8192-four-formats-40/paired-comparison.csv) |
+| Qwen3.5-9B with 8,192 sampled tokens and Qwen3-VL-32B-Instruct, BF16 | 39 | 58 | [CSV](benchmarks/visual/results/ada-qwen35-9b-thinking-8192-four-formats-40/paired-32b-8192.csv) |
+
+All comparisons cover four input formats and 0–5 previous user choices. The
+32B run used the seven completed shards of eight. For the last row, the
+analysis uses the overlap with the 40-profile sample. The comparison changes
+model family, model size and Thinking mode together. The 1,024- and
+8,192-token runs also differ in how Thinking tokens are selected.
+
+The [40-profile report](benchmarks/visual/results/ada-qwen35-9b-thinking-8192-four-formats-40/summary.json)
+records case IDs, model revisions, data hashes, source links and paired
+bootstrap intervals. Each accuracy point covers 2,320 cases. The benchmarks
+use [Qiu et al.'s flight task](https://arxiv.org/abs/2503.17523) and the
+[released data](https://zenodo.org/records/17677329).
+
+#### Running and scoring the Thinking comparisons
+
+Run the Ada scripts from the repository root with the vLLM environment and
+the flight cards described above. Set `BVLM_ADA_RUNNER` to
+`benchmarks/visual/run_flight_thinking.py` for Qwen3.5-9B Thinking.
+The default budget is 1,024 tokens with greedy decoding. For the 8,192-token
+setting, pass `--think-budget 8192 --sample-thinking --context 16384 --batch-size 16`.
+Use the checkpoint revision listed in the matching report's `summary.json`.
+Only the short flight answer goes into the interaction history.
+
+Use `--users-file benchmarks/visual/users-160.json` for the 160-profile run or
+`--case-file` for a JSON object with `users`, `sets`, `n_obs` and `formats`.
+The [40-profile case file](benchmarks/visual/results/ada-qwen35-9b-thinking-8192-four-formats-40/cases.json)
+selects all matched cases used to score the sampled Thinking results.
+
+`compare_thinking_formats.py` combines the saved 8,192-token shards from
+the pilot and the later runs and scores them against the two earlier
+Qwen3.5-9B runs. Its `--help` lists the input directories. Pass the
+`study` object from the 40-profile summary as `--study`. Use
+`compare_thinking_pilot.py` for a single selection of cases. The Slurm
+runner keeps raw predictions and logs under `data/generated/`.

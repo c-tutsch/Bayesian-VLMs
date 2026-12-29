@@ -1,0 +1,21 @@
+# Reproduces runs/2026-11-27_qwen3.5-9b-think-subset: a full thinking run would take ~a week, so a seeded
+# subset (174 users x 58 sets, ~3 users per set, see plot_sampling.py) scored at n_obs 0 and 5 only.
+model: Qwen/Qwen3.5-9B
+note: Qwen3.5-9B thinking on a 174x58 subset, n_obs 0 and 5
+thinking: true
+think_budget: 8192    # 44 % of thoughts at n_obs=5 hit this in the original run
+think_sampling:       # "thinking mode for general tasks", Qwen3.5 model card
+  temperature: 1.0
+  top_p: 0.95
+  top_k: 20
+  min_p: 0.0
+  presence_penalty: 1.5
+  repetition_penalty: 1.0   # not set in the original run; vLLM's default is the same 1.0
+max_model_len: 16384  # longest prompt (n_obs=5) + think budget
+n_users: 174
+n_sets: 58
+eval_n_obs: [0, 5]
+seed: 0
+slurm:
+  gres: gpu:1
+  time: "24:00:00"

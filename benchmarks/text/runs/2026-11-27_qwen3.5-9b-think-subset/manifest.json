@@ -1,0 +1,147 @@
+{
+  "run_id": "2026-11-27_qwen3.5-9b-think-subset",
+  "status": "partial",
+  "backfilled": true,
+  "note": "Subset run (174 users x 58 sets, n_obs 0 and 5 only). 44% of thoughts at n_obs=5 hit the 8192 budget and were forced to answer.",
+  "argv": [
+    "run_flight.py",
+    "--model",
+    "Qwen/Qwen3.5-9B",
+    "--thinking",
+    "--think-budget",
+    "8192",
+    "--n-users",
+    "174",
+    "--n-sets",
+    "58",
+    "--eval-n-obs",
+    "0,5",
+    "--out",
+    "results/flight_qwen3.5-9b-think.jsonl"
+  ],
+  "model": "Qwen/Qwen3.5-9B",
+  "revision": "main (sha not recorded; Julius's run on ~2026-11-22 resolved c202236235762e1c871ad0ccb60c8ee5ba337b9a)",
+  "dtype": null,
+  "thinking": true,
+  "think_budget": 8192,
+  "think_sampling": {
+    "temperature": 1.0,
+    "top_p": 0.95,
+    "top_k": 20,
+    "min_p": 0.0,
+    "presence_penalty": 1.5
+  },
+  "think_close": "\n</think>\n\n",
+  "think_nudge": "\n\nConsidering the limited time, I have to give the solution based on the thinking directly now.",
+  "samples_per_prompt": 50,
+  "prefill": "The best option is Flight",
+  "system_prompt": null,
+  "chat_template_kwargs": {
+    "enable_thinking": true
+  },
+  "chat_template_sha256": null,
+  "sampling": {
+    "temperature": 0,
+    "max_tokens": 4,
+    "stop": [
+      "."
+    ],
+    "include_stop_str_in_output": true
+  },
+  "context": "16384 (script default; not logged)",
+  "tensor_parallel_size": 1,
+  "enable_prefix_caching": true,
+  "mamba_cache_mode": "align",
+  "seed": 0,
+  "n_users": 174,
+  "n_sets": 58,
+  "n_obs": [
+    0,
+    5
+  ],
+  "dry_run": false,
+  "dataset_sha256": {
+    "data/eval/interaction/flight.jsonl": "fdf227e96fe1871107f781b936d3e31a65a1caa5ab152d02e876f28eca57427d",
+    "data/eval/heldout/flight.json": "efd701e489f037321fa64cbf94131d2e0b93c6bc013643f25624c892fb1b49a0"
+  },
+  "reference_commit": "3c2f6eb",
+  "git_dirty": null,
+  "runner_sha256": "d4147420d15225be64fcc5c0e9dea74bdac073582cbac526176fb87cadc18076",
+  "versions": {
+    "python": "3.11 (conda env bayes-bench)",
+    "vllm": null,
+    "torch": null,
+    "transformers": null
+  },
+  "hardware": {
+    "host": null,
+    "gpus": null,
+    "slurm_job_id": null,
+    "slurm_partition": "L40s"
+  },
+  "start": null,
+  "end": "before 2026-11-27T18:19+01:00 (commit 2271868)",
+  "files": {
+    "predictions": {
+      "path": null,
+      "note": "missing; may be on the cluster as results/flight_qwen3.5-9b-think.jsonl"
+    },
+    "raw": {
+      "path": null,
+      "note": "missing; may be on the cluster as results/flight_qwen3.5-9b-think.raw.jsonl"
+    }
+  },
+  "unknown": [
+    "predictions and raw answers (only stats.json survives)",
+    "start date (folder named after the commit date)",
+    "revision sha",
+    "vLLM/torch/transformers versions",
+    "dtype",
+    "context (assumed default 16384)",
+    "GPU, host, SLURM job id",
+    "runtime",
+    "exact argv (reconstructed from the README's recommended command and stats.json)",
+    "thought lengths (not logged by this code version)"
+  ],
+  "evidence": [
+    "stats.json has model, thinking, think_budget 8192, think_greedy false, seed 0 and the user/set subset, the format of run_flight.py at 3c2f6eb (= current file before the manifest changes)",
+    "stats committed in 2271868 on 2026-11-27; 3c2f6eb ('fix: model thinking parameters') committed 2026-11-25 is the last run_flight.py change before it",
+    "THINK_SAMPLING, SAMPLES_PER_PROMPT 50 and the budget-forcing nudge are constants in run_flight.py at 3c2f6eb"
+  ],
+  "outcome": {
+    "eval": {
+      "0": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.00267538644470868,
+        "accuracy": 0.29894966309948473
+      },
+      "5": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.4412405866032501,
+        "accuracy": 0.49157748711850974
+      }
+    },
+    "interaction": {
+      "1": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.0
+      },
+      "2": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.12643678160919541
+      },
+      "3": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.28735632183908044
+      },
+      "4": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.28160919540229884
+      },
+      "5": {
+        "parse_fail": 0.0,
+        "think_truncated": 0.40804597701149425
+      }
+    }
+  }
+}

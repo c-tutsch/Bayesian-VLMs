@@ -1,0 +1,8 @@
+# Paper reference model (Qiu et al. 2026). Reproduces runs/2026-11-12_qwen2.5-7b.
+model: Qwen/Qwen2.5-7B-Instruct
+note: Paper reference model, full benchmark, no thinking
+thinking: false
+max_model_len: 8192   # value of the original run; non-thinking prompts stay far below it
+slurm:
+  gres: gpu:1
+  time: "02:00:00"    # ~1 h on one L40S

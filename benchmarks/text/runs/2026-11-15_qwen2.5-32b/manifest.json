@@ -1,0 +1,146 @@
+{
+  "run_id": "2026-11-15_qwen2.5-32b",
+  "status": "complete",
+  "backfilled": true,
+  "note": "",
+  "argv": [
+    "run_flight.py",
+    "--tp",
+    "2",
+    "--model",
+    "Qwen/Qwen2.5-32B-Instruct",
+    "--out",
+    "results/flight_qwen2.5-32b.jsonl"
+  ],
+  "model": "Qwen/Qwen2.5-32B-Instruct",
+  "revision": "main (branch at run time, sha not recorded)",
+  "dtype": "bfloat16",
+  "thinking": false,
+  "think_budget": null,
+  "think_sampling": null,
+  "think_close": null,
+  "think_nudge": null,
+  "samples_per_prompt": 1,
+  "prefill": "The best option is Flight",
+  "system_prompt": null,
+  "chat_template_kwargs": {
+    "enable_thinking": false
+  },
+  "chat_template_sha256": null,
+  "sampling": {
+    "temperature": 0,
+    "max_tokens": 4,
+    "stop": [
+      "."
+    ],
+    "include_stop_str_in_output": true
+  },
+  "context": 8192,
+  "tensor_parallel_size": 2,
+  "enable_prefix_caching": true,
+  "mamba_cache_mode": null,
+  "seed": 0,
+  "n_users": 624,
+  "n_sets": 100,
+  "n_obs": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "dry_run": false,
+  "dataset_sha256": {
+    "data/eval/interaction/flight.jsonl": "fdf227e96fe1871107f781b936d3e31a65a1caa5ab152d02e876f28eca57427d",
+    "data/eval/heldout/flight.json": "efd701e489f037321fa64cbf94131d2e0b93c6bc013643f25624c892fb1b49a0"
+  },
+  "reference_commit": "efaed6d",
+  "git_dirty": null,
+  "runner_sha256": "c2c044e49f01ca510409fbca6f1ad17af4bd3c297aca19fb640339a27b74bbc0",
+  "versions": {
+    "python": "3.11 (conda env bayes-bench)",
+    "vllm": "0.33.0",
+    "torch": null,
+    "transformers": null
+  },
+  "hardware": {
+    "host": null,
+    "gpus": [
+      "NVIDIA L40S",
+      "NVIDIA L40S"
+    ],
+    "slurm_job_id": "327225",
+    "slurm_partition": "L40s"
+  },
+  "start": "2026-11-15T13:20:34",
+  "end": "2026-11-15T15:44:27",
+  "files": {
+    "predictions": {
+      "path": "committed: runs/2026-11-15_qwen2.5-32b/predictions.jsonl.gz",
+      "bytes": 1013894,
+      "sha256": "7ad2957bec5bd4e126c7e1d09c80fcdbea773f8c9794e56739f4ab3c7d27bd0e"
+    },
+    "raw": {
+      "path": null,
+      "note": "not committed (gitignored since 28c8c33); may still be on the cluster as results/flight_qwen2.5-32b.raw.jsonl"
+    }
+  },
+  "unknown": [
+    "revision sha",
+    "torch/transformers versions",
+    "host",
+    "raw answers",
+    "git_dirty"
+  ],
+  "evidence": [
+    "slurm.out: vLLM 0.33.0 non-default args {max_model_len: 8192, tensor_parallel_size: 2, enable_prefix_caching: True}, dtype bfloat16, seed 0",
+    "job started 13:20, before dbacc92 (13:53) added mamba_cache_mode; the logged args have none, so code = efaed6d (28c8c33 does not touch run_flight.py)",
+    "partial predictions committed in dbacc92, complete ones in 9128b3f"
+  ],
+  "outcome": {
+    "eval": {
+      "0": {
+        "parse_fail": 0.0,
+        "accuracy": 0.3447275641025641
+      },
+      "1": {
+        "parse_fail": 0.0,
+        "accuracy": 0.4230769230769231
+      },
+      "2": {
+        "parse_fail": 0.0,
+        "accuracy": 0.45958333333333334
+      },
+      "3": {
+        "parse_fail": 0.0,
+        "accuracy": 0.47123397435897435
+      },
+      "4": {
+        "parse_fail": 0.0,
+        "accuracy": 0.4786698717948718
+      },
+      "5": {
+        "parse_fail": 0.0,
+        "accuracy": 0.4908653846153846
+      }
+    },
+    "interaction": {
+      "1": {
+        "parse_fail": 0.0
+      },
+      "2": {
+        "parse_fail": 0.0
+      },
+      "3": {
+        "parse_fail": 0.0
+      },
+      "4": {
+        "parse_fail": 0.0
+      },
+      "5": {
+        "parse_fail": 0.0
+      }
+    }
+  }
+}
